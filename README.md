@@ -1,2 +1,3 @@
 # textage-viewer
-textageからBeatmania IIDXの譜面データを取得、再生するツール
+textageからBeatmania IIDXの譜面データを取得、再生するツールです。
+使用方法については同梱しているtxtにあります。
