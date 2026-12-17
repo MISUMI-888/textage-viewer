@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="ja" data-skin="red-belt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>textage-viewer</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="songs" aria-label="曲の選択">
+      <div class="brand">textage-viewer</div>
+      <input id="search" class="search" type="search" placeholder="曲名・アーティスト・ジャンル" aria-label="曲を検索" autocomplete="off">
+      <div class="filter" role="group" aria-label="プレースタイル">
+        <button type="button" class="seg" data-style="SP" aria-pressed="true">SP</button>
+        <button type="button" class="seg" data-style="DP" aria-pressed="false">DP</button>
+      </div>
+      <div class="list-filters">
+        <label class="field">レベル
+          <select id="level-filter">
+            <option value="0">すべて</option>
+            <option>1</option><option>2</option><option>3</option><option>4</option>
+            <option>5</option><option>6</option><option>7</option><option>8</option>
+            <option>9</option><option>10</option><option>11</option><option>12</option>
+          </select>
+        </label>
+        <label class="field">並び順
+          <select id="sort-order">
+            <option value="title">曲名順</option>
+            <option value="version">バージョン順</option>
+          </select>
+        </label>
+        <label class="field wide">バージョン
+          <select id="version-filter">
+            <option value="-1">すべて</option>
+          </select>
+        </label>
+      </div>
+      <div id="song-status" class="meta">曲一覧を読み込んでいます</div>
+      <ul id="song-list" class="song-list"></ul>
+    </aside>
+
+    <main class="stage">
+      <header class="chart-head">
+        <div class="chart-title">
+          <div class="chart-title-row">
+            <div id="chart-title" class="title">曲を選んでください</div>
+            <div id="chart-artist" class="chart-artist"></div>
+          </div>
+          <div id="chart-sub" class="sub"></div>
+        </div>
+        <dl class="readout">
+          <div><dt>小節</dt><dd id="ro-measure">-</dd></div>
+          <div><dt>時間</dt><dd id="ro-time">-</dd></div>
+          <div><dt>BPM</dt><dd id="ro-bpm">-</dd></div>
+          <div class="gn"><dt>緑数字</dt><dd id="ro-gn">-</dd></div>
+        </dl>
+      </header>
+      <div id="lane-wrap" class="lane-wrap">
+        <canvas id="lane"></canvas>
+        <div id="lane-message" class="lane-message" hidden></div>
+      </div>
+      <footer class="transport">
+        <button type="button" id="play" class="btn primary" disabled>再生</button>
+        <button type="button" id="rewind" class="btn" disabled>先頭へ</button>
+        <label class="inline">小節
+          <input id="jump-measure" class="measure-input" type="number" min="0" step="1" disabled aria-label="移動先の小節">
+        </label>
+        <button type="button" id="jump" class="btn" disabled>移動</button>
+        <label class="inline">速度
+          <select id="rate">
+            <option value="0.7">0.70x</option>
+            <option value="0.75">0.75x</option>
+            <option value="0.8">0.80x</option>
+            <option value="0.85">0.85x</option>
+            <option value="0.9">0.90x</option>
+            <option value="0.95">0.95x</option>
+            <option value="1" selected>1.00x</option>
+            <option value="1.05">1.05x</option>
+            <option value="1.1">1.10x</option>
+            <option value="1.15">1.15x</option>
+            <option value="1.2">1.20x</option>
+            <option value="1.25">1.25x</option>
+            <option value="1.3">1.30x</option>
+            <option value="1.35">1.35x</option>
+            <option value="1.4">1.40x</option>
+            <option value="1.45">1.45x</option>
+            <option value="1.5">1.50x</option>
+          </select>
+        </label>
+        <span class="keys"><kbd>Space</kbd> 再生 <kbd>↑</kbd><kbd>↓</kbd> 小節 <kbd>←</kbd><kbd>→</kbd> HS</span>
+      </footer>
+    </main>
+
+    <aside class="panel" aria-label="設定">
+      <section class="group">
+        <h2>ハイスピード</h2>
+        <div class="stepper">
+          <button type="button" class="btn icon" data-hs="-0.25">−.25</button>
+          <button type="button" class="btn icon" data-hs="-0.01">−.01</button>
+          <input id="hs" type="number" min="0.5" max="10" step="0.01" value="2.00" aria-label="ハイスピード">
+          <button type="button" class="btn icon" data-hs="0.01">+.01</button>
+          <button type="button" class="btn icon" data-hs="0.25">+.25</button>
+        </div>
+        <div class="row">
+          <label class="field">緑数字
+            <input id="gn" type="number" min="100" max="2000" step="1" value="300">
+          </label>
+          <label class="field">基準BPM
+            <select id="gn-ref">
+              <option value="current">現在位置</option>
+              <option value="main">最長</option>
+              <option value="max">最大</option>
+              <option value="min">最小</option>
+            </select>
+          </label>
+        </div>
+        <button type="button" id="apply-gn" class="btn wide">緑数字からHSを設定</button>
+        <label class="check"><input id="gn-lock" type="checkbox"> FHS</label>
+        <div id="gn-table" class="gn-table"></div>
+      </section>
+
+      <section class="group">
+        <h2>レーンカバー</h2>
+        <div class="cover-row">
+          <label class="check"><input id="sudden-on" type="checkbox"> SUDDEN+</label>
+          <input id="sudden" type="number" min="0" max="1000" step="1" value="200" aria-label="SUDDEN+ の白数字">
+        </div>
+        <input id="sudden-range" type="range" min="0" max="1000" step="1" value="200" aria-label="SUDDEN+">
+        <div class="cover-row">
+          <label class="check"><input id="hidden-on" type="checkbox"> HIDDEN+</label>
+          <input id="hidden" type="number" min="0" max="1000" step="1" value="100" aria-label="HIDDEN+ の値">
+        </div>
+        <input id="hidden-range" type="range" min="0" max="1000" step="1" value="100" aria-label="HIDDEN+">
+        <div class="cover-row">
+          <label class="check"><input id="lift-on" type="checkbox"> LIFT</label>
+          <input id="lift" type="number" min="0" max="900" step="1" value="150" aria-label="LIFT の値">
+        </div>
+        <input id="lift-range" type="range" min="0" max="900" step="1" value="150" aria-label="LIFT">
+      </section>
+
+      <section class="group">
+        <h2>オプション</h2>
+        <div id="side-1" class="option-side">
+          <label class="field"><span id="side-1-label">1P</span>
+            <select data-random="0">
+              <option>OFF</option><option>RANDOM</option><option>R-RANDOM</option>
+              <option>S-RANDOM</option><option>H-RANDOM</option><option>MIRROR</option>
+              <option value="MANUAL">手動</option>
+            </select>
+          </label>
+          <input data-manual="0" class="manual" type="text" inputmode="numeric" maxlength="7" placeholder="1234567" hidden>
+        </div>
+        <div id="side-2" class="option-side" hidden>
+          <label class="field">2P
+            <select data-random="1">
+              <option>OFF</option><option>RANDOM</option><option>R-RANDOM</option>
+              <option>S-RANDOM</option><option>H-RANDOM</option><option>MIRROR</option>
+              <option value="MANUAL">手動</option>
+            </select>
+          </label>
+          <input data-manual="1" class="manual" type="text" inputmode="numeric" maxlength="7" placeholder="1234567" hidden>
+        </div>
+        <div class="pattern-head">
+          <span class="pattern-title">レーンパターン</span>
+        </div>
+        <div id="lane-pattern" class="lane-pattern"></div>
+        <button type="button" id="reroll" class="btn wide">ランダムを引き直す</button>
+        <div class="row checks">
+          <label id="sp-side-wrap" class="check"><input id="sp-2p" type="checkbox"> 2P SIDE</label>
+          <label id="flip-wrap" class="check" hidden><input id="flip" type="checkbox"> FLIP</label>
+          <label class="check"><input id="legacy" type="checkbox"> LEGACY NOTE</label>
+        </div>
+      </section>
+
+      <section class="group">
+        <h2>表示</h2>
+        <label class="field">スキン
+          <select id="skin">
+            <option value="red-belt">Steel Red</option>
+            <option value="happy-sky">Clear Sky</option>
+          </select>
+        </label>
+        <label class="check" title="BPMが変わる位置に線を引き、譜面の右側に変化後のBPMを表示します"><input id="show-bpm" type="checkbox" checked> BPM変化を表示</label>
+      </section>
+
+      <section class="group">
+        <h2>譜面データ</h2>
+        <div id="chart-info" class="meta">未選択</div>
+        <button type="button" id="refetch" class="btn wide" disabled>textageから再取得</button>
+      </section>
+    </aside>
+  </div>
+</body>
+</html>

@@ -1,0 +1,1372 @@
+:root {
+  /* RED BELT 実測カラーパレット (Select/ss_select.png, manual/play/AC.png) */
+  --rb-void: #000000;
+  --rb-bg: #070709;
+  --rb-frame-hi: #585858;
+  --rb-frame-mid: #3c3c3c;
+  --rb-frame-dark: #242424;
+  --rb-frame-deep: #161618;
+  --rb-panel-dark: #101013;
+
+  /* RED BELT アクセント・深紅メッシュ */
+  --rb-red: #d81412;
+  --rb-red-deep: #8d1412;
+  --rb-red-mesh-a: #2b0000;
+  --rb-red-mesh-b: #391210;
+  --rb-red-mesh-hi: #4c0000;
+
+  /* 選曲バー */
+  --rb-bar-bg: #703939;
+  --rb-bar-bg-dark: #4a2121;
+  --rb-bar-text: #ff9428;
+  --rb-bar-sel: #ff7f45;
+  --rb-bar-sel-hi: #ffc9a6;
+  --rb-bar-sel-deep: #e8561a;
+
+  /* デジタル計器・難易度・状態色 */
+  --rb-led-on: #ff2826;
+  --rb-led-off: #511412;
+  --rb-cyan: #16d8ff;
+  --rb-cyan-dim: #128fa6;
+  --rb-green: #c6ff18;
+  --rb-judge-ok: #a6e820;
+  --rb-beginner: #88e818;
+  --rb-normal: #1194ff;
+  --rb-hyper: #f09018;
+  --rb-another: #f81312;
+  --rb-leggendaria: #c868ff;
+
+  /* テキスト */
+  --rb-text: #ffffff;
+  --rb-text-sub: #c8ccd4;
+  --rb-text-muted: #9096a2;
+
+  /* 形状・モーション・書体 */
+  --radius-control: 0px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --font: "Meiryo", "Yu Gothic UI", "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif;
+  --font-tech: "Eurostile", "Bahnschrift", "Segoe UI", var(--font);
+  --mono: "Consolas", "Cascadia Mono", "SF Mono", ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--rb-bg);
+  color: var(--rb-text);
+  font: 400 13px/1.5 var(--font);
+  line-break: strict;
+}
+
+button, input, select {
+  font: inherit;
+  color: inherit;
+}
+
+/* スクロールバー */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #6a2020 #121215;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #101013;
+  border-left: 1px solid #000000;
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #9c1a18 0%, #5c1010 100%);
+  border: 1px solid #000000;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #d81412 0%, #8d1412 100%);
+}
+
+.shell {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr) 300px;
+  height: 100vh;
+  background: var(--rb-void);
+}
+
+/* ---- 曲リスト（左カラム） ---- */
+.songs {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-right: 2px solid var(--rb-void);
+  background: linear-gradient(180deg, #323236 0%, #222226 14%, #18181b 100%);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.14), inset 1px 1px 0 rgba(255, 255, 255, 0.18);
+  min-height: 0;
+}
+
+.brand {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  background: linear-gradient(180deg, #48484c 0%, var(--rb-frame-mid) 48%, var(--rb-frame-dark) 100%);
+  border: 1px solid var(--rb-void);
+  border-bottom: 2px solid var(--rb-red);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.28);
+  font-family: var(--font-tech);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--rb-text);
+  text-shadow: 1px 1px 0 var(--rb-void);
+}
+
+.brand::after {
+  content: "STEEL RED";
+  padding: 1px 7px;
+  background: linear-gradient(180deg, var(--rb-red) 0%, var(--rb-red-deep) 100%);
+  border: 1px solid var(--rb-void);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: #ffd8d8;
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+}
+
+.search, input[type="number"], input[type="text"], select {
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid #68686e;
+  border-radius: var(--radius-control);
+  background: #08080a;
+  box-shadow: inset 0 1px 3px var(--rb-void);
+  color: var(--rb-text);
+  transition: border-color 120ms var(--ease), background-color 120ms var(--ease);
+}
+
+.search::placeholder,
+input::placeholder {
+  color: #707682;
+}
+
+.search {
+  width: 100%;
+}
+
+input:focus-visible, select:focus-visible, button:focus-visible {
+  outline: 2px solid var(--rb-bar-sel);
+  outline-offset: 1px;
+}
+
+input:focus:not(:focus-visible), select:focus:not(:focus-visible) {
+  border-color: var(--rb-bar-sel);
+  outline: none;
+}
+
+/* SP / DP 切替 */
+.filter {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--rb-void);
+  border-radius: var(--radius-control);
+  background: #0d0d10;
+  box-shadow: inset 0 1px 2px var(--rb-void);
+}
+
+.seg {
+  height: 26px;
+  border: 1px solid #56565c;
+  border-radius: var(--radius-control);
+  background: linear-gradient(180deg, #2e2e32 0%, #16161a 100%);
+  color: var(--rb-text-sub);
+  font-family: var(--font-tech);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease), border-color 120ms var(--ease), color 120ms var(--ease);
+}
+
+.seg:hover:not([aria-pressed="true"]) {
+  border-color: #9a9aa2;
+  color: var(--rb-text);
+}
+
+.seg[aria-pressed="true"] {
+  background: linear-gradient(180deg, #0d5e7a 0%, #052d3d 52%, #08445a 100%);
+  border-color: var(--rb-cyan);
+  color: var(--rb-cyan);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  text-shadow: 0 1px 0 var(--rb-void);
+}
+
+.list-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.list-filters .wide {
+  grid-column: 1 / -1;
+}
+
+.diff.dim {
+  opacity: 0.42;
+}
+
+.meta {
+  color: var(--rb-text-sub);
+  font: 500 11px/1.5 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+#song-status {
+  padding: 2px 6px;
+  background: #0b0b0e;
+  border: 1px solid #3c3c42;
+  color: var(--rb-cyan);
+}
+
+.song-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -4px;
+  padding: 0 4px 4px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+/* RED BELT 選曲バー (ss_select.png 準拠) */
+.song {
+  position: relative;
+  padding: 6px 8px 6px 10px;
+  border: 1px solid #1a0808;
+  border-left: 4px solid #301010;
+  background: linear-gradient(180deg, #844646 0%, var(--rb-bar-bg) 42%, var(--rb-bar-bg-dark) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 0 var(--rb-void);
+  clip-path: polygon(5px 0, 100% 0, 100% 100%, 0 100%, 0 5px);
+  transition: background-color 100ms var(--ease), border-color 100ms var(--ease);
+}
+
+.song + .song {
+  margin-top: 4px;
+}
+
+.song:hover:not(.open) {
+  background: linear-gradient(180deg, #9c5454 0%, #804242 50%, #582828 100%);
+  border-left-color: var(--rb-red);
+}
+
+.song.open {
+  border: 2px solid #ffffff;
+  border-left: 5px solid #ffffff;
+  background: linear-gradient(180deg, var(--rb-bar-sel-hi) 0%, var(--rb-bar-sel) 22%, var(--rb-bar-sel-deep) 100%);
+  box-shadow: 0 0 0 1px var(--rb-void);
+  clip-path: none;
+}
+
+.song-name {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.song-title {
+  display: block;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--rb-bar-text);
+  text-shadow:
+    -1px -1px 0 var(--rb-void),
+    1px -1px 0 var(--rb-void),
+    -1px 1px 0 var(--rb-void),
+    1px 1px 0 var(--rb-void),
+    0 2px 0 var(--rb-void);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.song.open .song-title {
+  color: #fff8ee;
+}
+
+.song-artist {
+  display: block;
+  overflow: hidden;
+  margin-top: 1px;
+  color: #ffd8c4;
+  font-size: 11px;
+  text-shadow: 1px 1px 0 var(--rb-void);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.song.open .song-artist {
+  color: #fff0e4;
+}
+
+.diffs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+  padding: 6px;
+  background: rgba(8, 6, 8, 0.86);
+  border: 1px solid var(--rb-void);
+}
+
+.diff {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #6a6a70;
+  border-radius: var(--radius-control);
+  background: linear-gradient(180deg, #2a2a2e 0%, #141418 100%);
+  color: var(--rb-text-sub);
+  font: 700 12px var(--mono);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: border-color 120ms var(--ease), color 120ms var(--ease), background-color 120ms var(--ease);
+}
+
+.diff:hover {
+  color: var(--rb-text);
+  border-color: #ffffff;
+  background: linear-gradient(180deg, #3c3c42 0%, #202026 100%);
+}
+
+.diff.active {
+  color: #ffffff;
+  border-color: #ff7070;
+  background: linear-gradient(180deg, #b81212 0%, #6a0606 52%, #8c0c0c 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+/* 現行ACで遊べない譜面は破線の枠、家庭用のみの譜面には CS を付ける */
+.diff.notac {
+  border-style: dashed;
+}
+
+.cs-tag {
+  padding: 0 4px;
+  border: 1px solid #000000;
+  border-radius: 1px;
+  background: #4e3410;
+  color: #ffd080;
+  font-size: 10px;
+  line-height: 15px;
+}
+
+.song-note {
+  color: #ffe29a;
+  font: 500 11px var(--mono);
+}
+
+.avail {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--rb-void);
+  border-radius: 1px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+}
+
+.avail.cs {
+  background: #4a300e;
+  color: #ffd080;
+}
+
+.avail.gone {
+  background: #242428;
+  color: #b8bcc6;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--rb-void);
+  border-radius: 1px;
+}
+
+.dot.BEGINNER { background: var(--rb-beginner); }
+.dot.NORMAL { background: var(--rb-normal); }
+.dot.HYPER { background: var(--rb-hyper); }
+.dot.ANOTHER { background: var(--rb-another); }
+.dot.LEGGENDARIA { background: var(--rb-leggendaria); }
+
+/* ---- 譜面ステージ（中央カラム） ---- */
+.stage {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  background: #050507;
+}
+
+/* タイトルモニター (マイクロドット深紅メッシュ + 赤差し色) */
+.chart-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 20px;
+  padding: 10px 20px;
+  background-color: var(--rb-red-mesh-a);
+  background-image:
+    radial-gradient(var(--rb-red-mesh-b) 1px, transparent 1px),
+    linear-gradient(180deg, var(--rb-red-mesh-hi) 0%, var(--rb-red-mesh-a) 58%, #160000 100%);
+  background-size: 4px 4px, 100% 100%;
+  border-bottom: 2px solid var(--rb-void);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    0 2px 0 var(--rb-red);
+  z-index: 2;
+}
+
+.chart-title {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.chart-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #ff9c38;
+  text-shadow:
+    -1px -1px 0 var(--rb-void),
+    1px -1px 0 var(--rb-void),
+    -1px 1px 0 var(--rb-void),
+    1px 1px 0 var(--rb-void),
+    0 2px 0 var(--rb-void);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chart-artist {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  text-shadow: 1px 1px 0 var(--rb-void);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.sub {
+  margin-top: 2px;
+  overflow: hidden;
+  color: #e4e8f0;
+  font-size: 12px;
+  text-shadow: 1px 1px 0 var(--rb-void);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* デジタル計器リードアウト */
+.readout {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+  margin: 0;
+}
+
+.readout div {
+  min-width: 64px;
+  padding: 4px 8px;
+  background: #080202;
+  border: 1px solid #522020;
+  box-shadow: inset 0 1px 3px var(--rb-void);
+}
+
+.readout dt {
+  color: #c8b0b0;
+  font-family: var(--font-tech);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+}
+
+.readout dd {
+  margin: 2px 0 0;
+  white-space: nowrap;
+  font: 700 16px/1.15 var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--rb-led-on);
+  text-shadow: 0 0 4px rgba(255, 40, 38, 0.4);
+}
+
+/* BPMはシアン */
+.readout div:nth-child(3) {
+  border-color: #165668;
+}
+
+.readout div:nth-child(3) dt {
+  color: #9ad8e8;
+}
+
+.readout div:nth-child(3) dd {
+  color: var(--rb-cyan);
+  text-shadow: 0 0 4px rgba(22, 216, 255, 0.35);
+}
+
+/* 緑数字はライムグリーン */
+.readout .gn {
+  border-color: #3e520e;
+}
+
+.readout .gn dt {
+  color: #c4dc90;
+}
+
+.readout .gn dd {
+  color: var(--rb-green);
+  text-shadow: 0 0 4px rgba(198, 255, 24, 0.35);
+}
+
+.lane-wrap {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: #050507;
+  cursor: grab;
+  touch-action: none;
+}
+
+.lane-wrap.dragging {
+  cursor: grabbing;
+}
+
+.lane-wrap.seek-hover,
+.lane-wrap.seeking {
+  cursor: ns-resize;
+}
+
+#lane {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.lane-message {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: var(--rb-text-sub);
+  text-align: center;
+  white-space: pre-line;
+  text-shadow: 1px 1px 0 var(--rb-void);
+}
+
+.lane-message.error {
+  color: #ff6e74;
+}
+
+/* 下部トランスポートデッキ (rb-footer-deck 準拠) */
+.transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 18px;
+  background: linear-gradient(180deg, #48484c 0%, var(--rb-frame-mid) 28%, #1c1c20 100%);
+  border-top: 2px solid var(--rb-void);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+.keys {
+  margin-left: auto;
+  color: var(--rb-text-sub);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 20px;
+  margin: 0 2px;
+  padding: 0 4px;
+  background: #101014;
+  border: 1px solid #686870;
+  border-bottom-width: 2px;
+  border-radius: 2px;
+  color: #f0f2f6;
+  font: 700 11px/16px var(--mono);
+  text-align: center;
+}
+
+/* ---- 設定パネル（右カラム） ---- */
+.panel {
+  overflow-y: auto;
+  padding: 12px;
+  border-left: 2px solid var(--rb-void);
+  background: linear-gradient(180deg, #323236 0%, #222226 14%, #18181b 100%);
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.16);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  background: linear-gradient(180deg, #26262a 0%, #18181c 100%);
+  border: 1px solid var(--rb-void);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.group + .group {
+  margin-top: 10px;
+}
+
+h2 {
+  margin: -8px -8px 4px;
+  padding: 5px 10px;
+  background: linear-gradient(180deg, #404044 0%, #26262a 100%);
+  border-bottom: 1px solid var(--rb-void);
+  border-left: 4px solid var(--rb-red);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  color: var(--rb-text);
+  font-family: var(--font-tech);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-shadow: 1px 1px 0 var(--rb-void);
+}
+
+/* メカニカルコマンドボタン (rb-cmd-btn 準拠) */
+.btn {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid #787880;
+  border-radius: var(--radius-control);
+  background: linear-gradient(180deg, #323236 0%, #18181c 52%, #0e0e12 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 0 0 1px var(--rb-void);
+  color: var(--rb-text);
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  text-shadow: 0 1px 0 var(--rb-void);
+  transition: background-color 120ms var(--ease), border-color 120ms var(--ease), transform 60ms var(--ease);
+}
+
+.btn:hover:not(:disabled) {
+  border-color: #ffffff;
+  background: linear-gradient(180deg, #44444a 0%, #24242a 100%);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.btn:disabled {
+  border-color: #424248;
+  background: #1a1a1e;
+  box-shadow: 0 0 0 1px var(--rb-void);
+  color: #7c828e;
+  text-shadow: none;
+  cursor: not-allowed;
+}
+
+.btn.primary {
+  min-width: 72px;
+  border-color: #ff7070;
+  background: linear-gradient(180deg, #c21614 0%, #6e0606 54%, #920c0c 100%);
+  color: #ffffff;
+}
+
+.btn.primary:hover:not(:disabled) {
+  border-color: #ffffff;
+  background: linear-gradient(180deg, #de2220 0%, #860c0c 54%, #a81212 100%);
+}
+
+.btn.primary:disabled {
+  border-color: #5c3636;
+  background: #241515;
+  color: #9e8484;
+}
+
+.btn.wide {
+  width: 100%;
+}
+
+.btn.icon {
+  padding: 0;
+  font: 700 11px var(--mono);
+}
+
+.stepper {
+  display: grid;
+  grid-template-columns: 34px 34px minmax(52px, 1fr) 34px 34px;
+  gap: 4px;
+}
+
+.stepper input:disabled {
+  background: #100e10;
+  border-color: #3a3234;
+  color: #788a92;
+}
+
+.measure-input {
+  width: 72px;
+  font: 700 13px var(--mono);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.measure-input.invalid {
+  border-color: var(--rb-another);
+}
+
+.stepper input {
+  min-width: 0;
+  padding: 0 4px;
+  appearance: textfield;
+  background: #080202;
+  border-color: #5a2828;
+  color: var(--rb-cyan);
+  font: 700 16px var(--mono);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.row.checks {
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.field {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--rb-text-sub);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.field input, .field select {
+  width: 100%;
+  color: var(--rb-text);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+#gn {
+  background: #080a04;
+  border-color: #485e16;
+  color: var(--rb-green);
+  font: 700 14px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--rb-text-sub);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.check input {
+  accent-color: var(--rb-red);
+}
+
+.inline {
+  display: inline-flex;
+  flex-shrink: 0;
+  white-space: nowrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--rb-text-sub);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.inline select {
+  color: var(--rb-text);
+  font-weight: 500;
+}
+
+.gn-table {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 2px 10px;
+  padding: 6px 10px;
+  border: 1px solid #424248;
+  border-radius: var(--radius-control);
+  background: #08080a;
+  font: 500 12px/20px var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.gn-table:empty {
+  display: none;
+}
+
+.gn-table .k {
+  color: var(--rb-text-muted);
+}
+
+.gn-table .v {
+  color: var(--rb-cyan);
+  text-align: right;
+}
+
+.gn-table .g {
+  color: var(--rb-green);
+  text-align: right;
+}
+
+.cover-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.cover-row input[type="number"] {
+  width: 76px;
+  font: 700 13px var(--mono);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+input[type="range"] {
+  width: 100%;
+  accent-color: var(--rb-red);
+}
+
+.option-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.manual {
+  font: 700 13px var(--mono);
+  letter-spacing: 0.12em;
+}
+
+.manual.invalid {
+  border-color: var(--rb-another);
+}
+
+/* ---- レーンパターン（7鍵盤デッキ風） ---- */
+.pattern-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.pattern-title {
+  color: var(--rb-text-sub);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.lane-pattern {
+  --tile-w: 26px;
+  --tile-h: 34px;
+  --tile-font: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 6px;
+  background: #101116;
+  border: 1px solid #4a4c54;
+}
+
+.pattern-side {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pattern-caption {
+  color: var(--rb-cyan);
+  font: 700 11px var(--mono);
+}
+
+.pattern-tiles {
+  display: flex;
+  gap: 3px;
+}
+
+.tile {
+  display: grid;
+  place-items: center;
+  width: var(--tile-w);
+  height: var(--tile-h);
+  border: 1px solid var(--rb-void);
+  border-radius: 1px;
+  font: 700 var(--tile-font) / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 元の鍵盤が白鍵（1・3・5・7）か黒鍵（2・4・6）かで分ける */
+.tile.white {
+  background: linear-gradient(180deg, #f0f2f6 0%, #c8ccd4 78%, #8c929c 100%);
+  color: #141418;
+  box-shadow: inset 0 -3px 0 #28b1ff;
+}
+
+.tile.black {
+  background: linear-gradient(180deg, #525660 0%, #22242a 80%, #101216 100%);
+  color: #e6eaf2;
+  box-shadow: inset 0 -3px 0 var(--rb-normal);
+}
+
+.tile.empty {
+  background: #08080a;
+  border-color: #3a3c44;
+  color: var(--rb-text-muted);
+}
+
+.pattern-note {
+  color: var(--rb-text-sub);
+  font: 700 13px var(--mono);
+}
+
+#chart-info {
+  padding: 6px 8px;
+  background: #08080a;
+  border: 1px solid #3c3c42;
+  color: var(--rb-text-sub);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.stepper input::-webkit-inner-spin-button,
+.stepper input::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+@media (max-width: 1280px) {
+  .keys {
+    display: none;
+  }
+}
+
+@media (max-width: 1100px) {
+  .shell {
+    grid-template-columns: 240px minmax(0, 1fr) 280px;
+  }
+  .keys {
+    display: none;
+  }
+  .chart-head, .transport {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .readout {
+    gap: 6px;
+  }
+  .readout div {
+    min-width: 0;
+  }
+  .lane-pattern {
+    --tile-w: 24px;
+    --tile-h: 32px;
+    --tile-font: 15px;
+  }
+  .pattern-tiles {
+    gap: 2px;
+  }
+}
+
+@media (max-width: 860px) {
+  .shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: 280px 80vh auto;
+    height: auto;
+  }
+  .songs, .panel {
+    border: 0;
+  }
+  .readout {
+    gap: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+  }
+  .btn:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* ==========================================================================
+   HAPPY SKY SKIN (beatmania IIDX 12 HAPPY SKY 準拠)
+   ========================================================================== */
+
+html[data-skin="happy-sky"] * {
+  scrollbar-color: #2488ff #07193a;
+}
+
+html[data-skin="happy-sky"] ::-webkit-scrollbar-track {
+  background: #07193a;
+  border-left: 1px solid #000000;
+}
+
+html[data-skin="happy-sky"] ::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #4cb4ff 0%, #1060d8 100%);
+  border: 1px solid #000000;
+}
+
+html[data-skin="happy-sky"] ::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #ffae38 0%, #e86c00 100%);
+}
+
+html[data-skin="happy-sky"] .songs {
+  border-right: 2px solid #000000;
+  background: linear-gradient(180deg, #0c4cc0 0%, #3492f4 42%, #9ed4ff 84%, #e4f4ff 100%);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.45), inset 1px 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+html[data-skin="happy-sky"] .brand {
+  background: linear-gradient(180deg, #2888ff 0%, #0d52cc 52%, #072e84 100%);
+  border: 1px solid #000000;
+  border-bottom: 2px solid #ff8c00;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+html[data-skin="happy-sky"] .brand::after {
+  content: "CLEAR SKY";
+  background: linear-gradient(180deg, #ffba40 0%, #ff8200 100%);
+  border: 1px solid #000000;
+  color: #160a00;
+  text-shadow: none;
+}
+
+html[data-skin="happy-sky"] .search,
+html[data-skin="happy-sky"] input[type="number"],
+html[data-skin="happy-sky"] input[type="text"],
+html[data-skin="happy-sky"] select {
+  background: #07152c;
+  border-color: #5caeff;
+  color: #ffffff;
+}
+
+html[data-skin="happy-sky"] .search::placeholder,
+html[data-skin="happy-sky"] input::placeholder {
+  color: #7ea8d4;
+}
+
+html[data-skin="happy-sky"] .songs .field {
+  color: #ffffff;
+  text-shadow: 1px 1px 0 #042052;
+}
+
+html[data-skin="happy-sky"] .filter {
+  background: #05142e;
+  border: 1px solid #000000;
+}
+
+html[data-skin="happy-sky"] .seg {
+  border-color: #4a8ee0;
+  background: linear-gradient(180deg, #1b50a8 0%, #0c2c6c 100%);
+  color: #cfe6ff;
+}
+
+html[data-skin="happy-sky"] .seg:hover:not([aria-pressed="true"]) {
+  border-color: #ffffff;
+  color: #ffffff;
+}
+
+html[data-skin="happy-sky"] .seg[aria-pressed="true"] {
+  background: linear-gradient(180deg, #ffbc42 0%, #ff8400 54%, #d85a00 100%);
+  border-color: #ffe4a8;
+  color: #160800;
+  text-shadow: none;
+}
+
+html[data-skin="happy-sky"] #song-status {
+  background: #061630;
+  border-color: #4aa2ff;
+  color: #48eeff;
+}
+
+/* HAPPY SKY 選曲バー: 白〜淡いスカイブルー、選択時はオレンジ */
+html[data-skin="happy-sky"] .song {
+  border: 1px solid #000000;
+  border-left: 4px solid #0e52cc;
+  background: linear-gradient(180deg, #ffffff 0%, #e4f2ff 58%, #b6dcff 100%);
+  box-shadow: inset 0 1px 0 #ffffff, 0 1px 0 rgba(0, 0, 0, 0.55);
+}
+
+html[data-skin="happy-sky"] .song:hover:not(.open) {
+  background: linear-gradient(180deg, #ffffff 0%, #d4ecff 55%, #96ccff 100%);
+  border-left-color: #ff8c00;
+}
+
+html[data-skin="happy-sky"] .song-title {
+  color: #061838;
+  text-shadow: none;
+}
+
+html[data-skin="happy-sky"] .song-artist {
+  color: #244a78;
+  text-shadow: none;
+}
+
+html[data-skin="happy-sky"] .song-note {
+  color: #b84a00;
+}
+
+html[data-skin="happy-sky"] .song.open {
+  border: 2px solid #000000;
+  border-left: 5px solid #000000;
+  background: linear-gradient(180deg, #ffc44c 0%, #ff8c08 32%, #e05c00 100%);
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.65), 0 0 0 1px #ffffff;
+}
+
+html[data-skin="happy-sky"] .song.open .song-title {
+  color: #ffffff;
+  text-shadow:
+    -1px -1px 0 #000000,
+    1px -1px 0 #000000,
+    -1px 1px 0 #000000,
+    1px 1px 0 #000000;
+}
+
+html[data-skin="happy-sky"] .song.open .song-artist {
+  color: #fff6e6;
+  text-shadow: 1px 1px 0 #000000;
+}
+
+html[data-skin="happy-sky"] .song.open .song-note {
+  color: #fff0a8;
+}
+
+html[data-skin="happy-sky"] .diffs {
+  background: rgba(6, 18, 42, 0.92);
+  border: 1px solid #000000;
+}
+
+html[data-skin="happy-sky"] .diff {
+  border-color: #5caeff;
+  background: linear-gradient(180deg, #164498 0%, #092052 100%);
+  color: #e4f2ff;
+}
+
+html[data-skin="happy-sky"] .diff:hover {
+  border-color: #ffffff;
+  background: linear-gradient(180deg, #2464cc 0%, #103888 100%);
+  color: #ffffff;
+}
+
+html[data-skin="happy-sky"] .diff.active {
+  border-color: #ffe29a;
+  background: linear-gradient(180deg, #ffae28 0%, #e06400 54%, #b84400 100%);
+  color: #ffffff;
+}
+
+/* HAPPY SKY 中央ヘッダー (青空グラデ + オレンジライン) */
+html[data-skin="happy-sky"] .chart-head {
+  background-color: #1460d8;
+  background-image: linear-gradient(180deg, #0b46ba 0%, #2484ec 55%, #6ec0fa 100%);
+  background-size: 100% 100%;
+  border-bottom: 2px solid #000000;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 0 #ff8c00;
+}
+
+html[data-skin="happy-sky"] .title {
+  color: #ffffff;
+  text-shadow:
+    -1px -1px 0 #041840,
+    1px -1px 0 #041840,
+    -1px 1px 0 #041840,
+    1px 1px 0 #041840,
+    0 2px 0 #041840;
+}
+
+html[data-skin="happy-sky"] .chart-artist {
+  color: #fff4d8;
+  text-shadow: 1px 1px 0 #041840;
+}
+
+html[data-skin="happy-sky"] .sub {
+  color: #eef8ff;
+  text-shadow: 1px 1px 0 #041840;
+}
+
+html[data-skin="happy-sky"] .readout div {
+  background: #041026;
+  border-color: #48a4ff;
+}
+
+html[data-skin="happy-sky"] .readout dt {
+  color: #a8dcff;
+}
+
+html[data-skin="happy-sky"] .readout dd {
+  color: #38ecff;
+  text-shadow: 0 0 4px rgba(56, 236, 255, 0.4);
+}
+
+html[data-skin="happy-sky"] .readout .gn {
+  border-color: #4e8020;
+}
+
+html[data-skin="happy-sky"] .readout .gn dt {
+  color: #ccf098;
+}
+
+html[data-skin="happy-sky"] .readout .gn dd {
+  color: #c2ff24;
+  text-shadow: 0 0 4px rgba(194, 255, 36, 0.35);
+}
+
+/* HAPPY SKY 下部トランスポート */
+html[data-skin="happy-sky"] .transport {
+  background: linear-gradient(180deg, #2a88ff 0%, #0e52c8 42%, #072870 100%);
+  border-top: 2px solid #000000;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+html[data-skin="happy-sky"] .inline,
+html[data-skin="happy-sky"] .keys {
+  color: #e4f4ff;
+}
+
+html[data-skin="happy-sky"] kbd {
+  background: #061838;
+  border-color: #62b4ff;
+  color: #ffffff;
+}
+
+/* HAPPY SKY 右パネル */
+html[data-skin="happy-sky"] .panel {
+  border-left: 2px solid #000000;
+  background: linear-gradient(180deg, #104cb8 0%, #0a3280 42%, #061c4e 100%);
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.25);
+}
+
+html[data-skin="happy-sky"] .group {
+  background: linear-gradient(180deg, #0d2c68 0%, #071940 100%);
+  border: 1px solid #000000;
+  box-shadow: inset 1px 1px 0 rgba(120, 196, 255, 0.28);
+}
+
+html[data-skin="happy-sky"] h2 {
+  background: linear-gradient(180deg, #2682f8 0%, #0e48b0 100%);
+  border-bottom: 1px solid #000000;
+  border-left: 4px solid #ff8c00;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+}
+
+html[data-skin="happy-sky"] .btn {
+  border-color: #68b8ff;
+  background: linear-gradient(180deg, #1a52b2 0%, #0b2a6c 54%, #071b48 100%);
+  color: #ffffff;
+}
+
+html[data-skin="happy-sky"] .btn:hover:not(:disabled) {
+  border-color: #ffffff;
+  background: linear-gradient(180deg, #286cd8 0%, #123e96 100%);
+}
+
+html[data-skin="happy-sky"] .btn:disabled {
+  border-color: #2c4878;
+  background: #0c1b3a;
+  color: #6884a8;
+}
+
+html[data-skin="happy-sky"] .btn.primary {
+  border-color: #ffe29a;
+  background: linear-gradient(180deg, #ffad28 0%, #e46800 54%, #bf4a00 100%);
+  color: #ffffff;
+}
+
+html[data-skin="happy-sky"] .btn.primary:hover:not(:disabled) {
+  border-color: #ffffff;
+  background: linear-gradient(180deg, #ffc048 0%, #f57a08 54%, #d65800 100%);
+}
+
+html[data-skin="happy-sky"] .btn.primary:disabled {
+  border-color: #5c4830;
+  background: #241c12;
+  color: #9e8a70;
+}
+
+html[data-skin="happy-sky"] .field,
+html[data-skin="happy-sky"] .check,
+html[data-skin="happy-sky"] .pattern-title {
+  color: #d4ecff;
+}
+
+html[data-skin="happy-sky"] .check input,
+html[data-skin="happy-sky"] input[type="range"] {
+  accent-color: #ff8c00;
+}
+
+html[data-skin="happy-sky"] .stepper input {
+  background: #041026;
+  border-color: #4aa2ff;
+  color: #38ecff;
+}
+
+html[data-skin="happy-sky"] .gn-table,
+html[data-skin="happy-sky"] #chart-info {
+  background: #051228;
+  border-color: #3874c4;
+  color: #d8eeff;
+}
+
+html[data-skin="happy-sky"] .lane-pattern {
+  background: #051228;
+  border-color: #4aa2ff;
+}
