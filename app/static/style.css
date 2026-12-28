@@ -1,19 +1,19 @@
 @font-face {
-  font-family: "HappySkyLatin";
+  font-family: "HappySkyHUD";
   src: url("fonts/happy-sky-hud.ttf") format("truetype");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
-  unicode-range: U+0020-007E, U+00B7, U+2212, U+FF1A;
+  unicode-range: U+0020-007E, U+00B7, U+00D7, U+2190-2193, U+2212, U+2605-2606, U+301C, U+FF1A, U+FF5E;
 }
 
 @font-face {
-  font-family: "HappySkyPanel";
-  src: url("fonts/happy-sky-hud.ttf") format("truetype");
+  font-family: "HappySkyTitle";
+  src: url("fonts/happy-sky-title.ttf") format("truetype");
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
-  unicode-range: U+3040-30FF, U+4E00-9FFF;
+  unicode-range: U+0020-007E, U+00B7, U+00C0-00FF, U+00D7, U+2190-2193, U+2212, U+2605-2606, U+301C, U+FF1A, U+FF5E;
 }
 
 @font-face {
@@ -22,7 +22,7 @@
   font-weight: 100 900;
   font-style: normal;
   font-display: swap;
-  unicode-range: U+0020-007E, U+00B7, U+2212, U+FF1A;
+  unicode-range: U+0020-007E, U+00B7, U+00D7, U+2190-2193, U+2212, U+2605-2606, U+301C, U+FF1A, U+FF5E;
 }
 
 :root {
@@ -71,10 +71,9 @@
   /* 形状・モーション・書体 */
   --radius-control: 0px;
   --ease: cubic-bezier(0.2, 0, 0, 1);
-  --font-jp: "Meiryo", "Yu Gothic UI", "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif;
-  --font: "HappySkyLatin", var(--font-jp);
-  --font-tech: "HappySkyLatin", "Eurostile", "Bahnschrift", "Segoe UI", var(--font-jp);
-  --font-panel: "HappySkyLatin", "HappySkyPanel", var(--font-jp);
+  --font-jp: "Noto Sans JP", "BIZ UDGothic", "Meiryo", "Yu Gothic UI", "Hiragino Kaku Gothic ProN", system-ui, sans-serif;
+  --font: "HappySkyTitle", var(--font-jp);
+  --font-tech: "HappySkyHUD", var(--font-jp);
   --mono: "HappySkyMono", "Consolas", "Cascadia Mono", "SF Mono", var(--font-jp), ui-monospace, monospace;
   color-scheme: dark;
 }
@@ -95,6 +94,10 @@ html, body {
 button, input, select {
   font: inherit;
   color: inherit;
+}
+
+select option {
+  font-family: inherit;
 }
 
 /* スクロールバー */
@@ -146,27 +149,32 @@ button, input, select {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
+  overflow: hidden;
   padding: 6px 10px;
   background: linear-gradient(180deg, #48484c 0%, var(--rb-frame-mid) 48%, var(--rb-frame-dark) 100%);
   border: 1px solid var(--rb-void);
   border-bottom: 2px solid var(--rb-red);
   box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.28);
   font-family: var(--font-tech);
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
   color: var(--rb-text);
   text-shadow: 1px 1px 0 var(--rb-void);
 }
 
 .brand::after {
   content: "STEEL RED";
-  padding: 1px 7px;
+  padding: 2px 7px;
   background: linear-gradient(180deg, var(--rb-red) 0%, var(--rb-red-deep) 100%);
   border: 1px solid var(--rb-void);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  flex-shrink: 0;
   color: #ffd8d8;
   clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
 }
@@ -256,7 +264,7 @@ input:focus:not(:focus-visible), select:focus:not(:focus-visible) {
 
 .meta {
   color: var(--rb-text-sub);
-  font: 500 11px/1.5 var(--mono);
+  font: 700 11.5px/1.5 var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -341,7 +349,9 @@ input:focus:not(:focus-visible), select:focus:not(:focus-visible) {
   overflow: hidden;
   margin-top: 1px;
   color: #ffd8c4;
-  font-size: 11px;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
   text-shadow: 1px 1px 0 var(--rb-void);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -401,6 +411,7 @@ input:focus:not(:focus-visible), select:focus:not(:focus-visible) {
   border-radius: 1px;
   background: #4e3410;
   color: #ffd080;
+  font-family: var(--font-tech);
   font-size: 10px;
   line-height: 15px;
 }
@@ -416,7 +427,8 @@ input:focus:not(:focus-visible), select:focus:not(:focus-visible) {
   padding: 0 6px;
   border: 1px solid var(--rb-void);
   border-radius: 1px;
-  font-size: 10px;
+  font-family: var(--font-tech);
+  font-size: 10.5px;
   font-weight: 700;
   line-height: 16px;
 }
@@ -520,6 +532,7 @@ input:focus:not(:focus-visible), select:focus:not(:focus-visible) {
   overflow: hidden;
   color: #e4e8f0;
   font-size: 12px;
+  font-weight: 600;
   text-shadow: 1px 1px 0 var(--rb-void);
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -667,17 +680,6 @@ kbd {
   border-left: 2px solid var(--rb-void);
   background: linear-gradient(180deg, #323236 0%, #222226 14%, #18181b 100%);
   box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.16);
-  font-family: var(--font-panel);
-}
-
-.panel h2,
-.panel option {
-  font-family: var(--font-panel);
-}
-
-.panel .gn-table,
-.panel #chart-info {
-  font-family: "HappySkyMono", "Consolas", "Cascadia Mono", "SF Mono", var(--font-panel), ui-monospace, monospace;
 }
 
 .group {
@@ -718,6 +720,7 @@ h2 {
   background: linear-gradient(180deg, #323236 0%, #18181c 52%, #0e0e12 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 0 0 1px var(--rb-void);
   color: var(--rb-text);
+  font-family: var(--font-tech);
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -767,12 +770,13 @@ h2 {
 
 .btn.icon {
   padding: 0;
-  font: 700 11px var(--mono);
+  font: 700 10px var(--mono);
+  letter-spacing: -0.03em;
 }
 
 .stepper {
   display: grid;
-  grid-template-columns: 34px 34px minmax(52px, 1fr) 34px 34px;
+  grid-template-columns: 32px 32px minmax(64px, 1fr) 32px 32px;
   gap: 4px;
 }
 
@@ -800,7 +804,7 @@ h2 {
   background: #080202;
   border-color: #5a2828;
   color: var(--rb-cyan);
-  font: 700 16px var(--mono);
+  font: 700 15px var(--mono);
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -834,6 +838,11 @@ h2 {
   font-weight: 400;
 }
 
+.field select {
+  font-family: var(--font-tech);
+  font-weight: 700;
+}
+
 #gn {
   background: #080a04;
   border-color: #485e16;
@@ -847,7 +856,9 @@ h2 {
   align-items: center;
   gap: 6px;
   color: var(--rb-text-sub);
+  font-family: var(--font-tech);
   font-size: 12px;
+  font-weight: 700;
   cursor: pointer;
 }
 
@@ -868,7 +879,8 @@ h2 {
 
 .inline select {
   color: var(--rb-text);
-  font-weight: 500;
+  font-family: var(--font-tech);
+  font-weight: 700;
 }
 
 .gn-table {
@@ -879,7 +891,7 @@ h2 {
   border: 1px solid #424248;
   border-radius: var(--radius-control);
   background: #08080a;
-  font: 500 12px/20px var(--mono);
+  font: 700 12px/20px var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1019,6 +1031,7 @@ input[type="range"] {
   background: #08080a;
   border: 1px solid #3c3c42;
   color: var(--rb-text-sub);
+  font: 700 12px/1.55 var(--mono);
 }
 
 [hidden] {
@@ -1202,7 +1215,8 @@ html[data-skin="happy-sky"] .song-artist {
 }
 
 html[data-skin="happy-sky"] .song-note {
-  color: #b84a00;
+  color: #8a3200;
+  font-weight: 700;
 }
 
 html[data-skin="happy-sky"] .song.open {
@@ -1213,17 +1227,22 @@ html[data-skin="happy-sky"] .song.open {
 }
 
 html[data-skin="happy-sky"] .song.open .song-title {
-  color: #ffffff;
+  color: #fff8d8;
   text-shadow:
     -1px -1px 0 #000000,
     1px -1px 0 #000000,
     -1px 1px 0 #000000,
-    1px 1px 0 #000000;
+    1px 1px 0 #000000,
+    0 2px 0 #000000;
 }
 
 html[data-skin="happy-sky"] .song.open .song-artist {
   color: #fff6e6;
-  text-shadow: 1px 1px 0 #000000;
+  text-shadow:
+    -1px 0 0 #000000,
+    1px 0 0 #000000,
+    0 -1px 0 #000000,
+    0 1px 0 #000000;
 }
 
 html[data-skin="happy-sky"] .song.open .song-note {

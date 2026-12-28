@@ -833,7 +833,7 @@ function drawCover(ctx, x, y, w, h, label, edge, pal) {
   ctx.fillStyle = pal.coverText;
   ctx.textAlign = "center";
   ctx.textBaseline = edge === "bottom" ? "bottom" : "top";
-  ctx.font = `700 12px "HappySkyMono", ui-monospace, "SF Mono", Consolas, monospace`;
+  ctx.font = `700 12px "HappySkyHUD", "HappySkyMono", "Noto Sans JP", "BIZ UDGothic", "Meiryo", sans-serif`;
   ctx.fillText(label, x + w / 2, edge === "bottom" ? y + h - 5 : y + 5);
 }
 
