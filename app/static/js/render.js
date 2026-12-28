@@ -352,7 +352,7 @@ export function draw(ctx, width, height, view) {
 
   // 拍線・小節線
   // 小節番号と BPM 変化の数値（以前の 2.5 倍の大きさ）
-  ctx.font = `600 ${Math.round(27.5 * Math.min(scale, 1.2))}px ui-monospace, "SF Mono", Consolas, monospace`;
+  ctx.font = `700 ${Math.round(27.5 * Math.min(scale, 1.2))}px "HappySkyMono", ui-monospace, "SF Mono", Consolas, monospace`;
   ctx.textBaseline = "middle";
   for (const m of chart.measures) {
     if (m.start > maxTick) break;
@@ -801,7 +801,7 @@ function drawKeyButton(ctx, x, y, w, h, black, isHit, label) {
   // ランダムレーンパターンの数字（または S / H）
   if (label) {
     const fontSize = Math.max(10, Math.min(Math.round(kw * 0.65), Math.round((kh - 4) * 0.62)));
-    ctx.font = `700 ${fontSize}px ui-monospace, "SF Mono", Consolas, monospace`;
+    ctx.font = `700 ${fontSize}px "HappySkyMono", ui-monospace, "SF Mono", Consolas, monospace`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = isHit ? "#140404" : black ? "#f0f2f6" : "#121418";
@@ -833,7 +833,7 @@ function drawCover(ctx, x, y, w, h, label, edge, pal) {
   ctx.fillStyle = pal.coverText;
   ctx.textAlign = "center";
   ctx.textBaseline = edge === "bottom" ? "bottom" : "top";
-  ctx.font = `600 12px ui-monospace, "SF Mono", Consolas, monospace`;
+  ctx.font = `700 12px "HappySkyMono", ui-monospace, "SF Mono", Consolas, monospace`;
   ctx.fillText(label, x + w / 2, edge === "bottom" ? y + h - 5 : y + 5);
 }
 

@@ -17,7 +17,7 @@ namespace TextageViewer
         // 動的コード実行が必要なのは Worker のみで、メイン画面では禁止する。
         private const string PageCsp =
             "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; " +
-            "style-src 'self'; img-src 'self' data:; object-src 'none'; frame-src 'none'; " +
+            "style-src 'self'; font-src 'self'; img-src 'self' data:; object-src 'none'; frame-src 'none'; " +
             "child-src 'none'; media-src 'none'; manifest-src 'none'; base-uri 'none'; " +
             "form-action 'none'; frame-ancestors 'none'";
 

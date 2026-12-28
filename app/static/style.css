@@ -1,3 +1,30 @@
+@font-face {
+  font-family: "HappySkyLatin";
+  src: url("fonts/happy-sky-hud.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00B7, U+2212, U+FF1A;
+}
+
+@font-face {
+  font-family: "HappySkyPanel";
+  src: url("fonts/happy-sky-hud.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+3040-30FF, U+4E00-9FFF;
+}
+
+@font-face {
+  font-family: "HappySkyMono";
+  src: url("fonts/happy-sky-mono.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00B7, U+2212, U+FF1A;
+}
+
 :root {
   /* RED BELT 実測カラーパレット (Select/ss_select.png, manual/play/AC.png) */
   --rb-void: #000000;
@@ -44,9 +71,11 @@
   /* 形状・モーション・書体 */
   --radius-control: 0px;
   --ease: cubic-bezier(0.2, 0, 0, 1);
-  --font: "Meiryo", "Yu Gothic UI", "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif;
-  --font-tech: "Eurostile", "Bahnschrift", "Segoe UI", var(--font);
-  --mono: "Consolas", "Cascadia Mono", "SF Mono", ui-monospace, monospace;
+  --font-jp: "Meiryo", "Yu Gothic UI", "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif;
+  --font: "HappySkyLatin", var(--font-jp);
+  --font-tech: "HappySkyLatin", "Eurostile", "Bahnschrift", "Segoe UI", var(--font-jp);
+  --font-panel: "HappySkyLatin", "HappySkyPanel", var(--font-jp);
+  --mono: "HappySkyMono", "Consolas", "Cascadia Mono", "SF Mono", var(--font-jp), ui-monospace, monospace;
   color-scheme: dark;
 }
 
@@ -638,6 +667,17 @@ kbd {
   border-left: 2px solid var(--rb-void);
   background: linear-gradient(180deg, #323236 0%, #222226 14%, #18181b 100%);
   box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.16);
+  font-family: var(--font-panel);
+}
+
+.panel h2,
+.panel option {
+  font-family: var(--font-panel);
+}
+
+.panel .gn-table,
+.panel #chart-info {
+  font-family: "HappySkyMono", "Consolas", "Cascadia Mono", "SF Mono", var(--font-panel), ui-monospace, monospace;
 }
 
 .group {

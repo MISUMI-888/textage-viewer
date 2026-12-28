@@ -250,6 +250,11 @@ function resizeCanvas() {
   requestDraw();
 }
 new ResizeObserver(resizeCanvas).observe(el.laneWrap);
+if (document.fonts) {
+  void document.fonts.load('700 16px "HappySkyMono"').then(() => requestDraw()).catch(() => {});
+  void document.fonts.ready.then(() => requestDraw());
+  document.fonts.addEventListener("loadingdone", () => requestDraw());
+}
 
 /** @param {string} text @param {boolean} [error] */
 function showMessage(text, error = false) {
