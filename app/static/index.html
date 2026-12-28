@@ -11,7 +11,7 @@
   <div class="shell">
     <aside class="songs" aria-label="曲の選択">
       <div class="brand">textage-viewer</div>
-      <input id="search" class="search" type="search" placeholder="曲名・アーティスト・ジャンル" aria-label="曲を検索" autocomplete="off">
+      <input id="search" class="search" type="search" placeholder="曲名・アーティスト・ジャンル" aria-label="曲を検索" autocomplete="off" title="スペース区切りで複数語AND検索。bpm:180 / bpm:160-200 / bpm:180+ / soflan / is:ac / is:cs も使用可">
       <div class="filter" role="group" aria-label="プレースタイル">
         <button type="button" class="seg" data-style="SP" aria-pressed="true">SP</button>
         <button type="button" class="seg" data-style="DP" aria-pressed="false">DP</button>
@@ -23,6 +23,24 @@
             <option>1</option><option>2</option><option>3</option><option>4</option>
             <option>5</option><option>6</option><option>7</option><option>8</option>
             <option>9</option><option>10</option><option>11</option><option>12</option>
+          </select>
+        </label>
+        <label class="field">難易度
+          <select id="difficulty-filter">
+            <option value="">すべて</option>
+            <option value="BEGINNER">BEGINNER</option>
+            <option value="NORMAL">NORMAL</option>
+            <option value="HYPER">HYPER</option>
+            <option value="ANOTHER">ANOTHER</option>
+            <option value="LEGGENDARIA">LEGGENDARIA</option>
+          </select>
+        </label>
+        <label class="field">収録
+          <select id="availability-filter">
+            <option value="all">すべて</option>
+            <option value="ac">現行ACのみ</option>
+            <option value="cs">家庭用のみ</option>
+            <option value="gone">現行AC未収録</option>
           </select>
         </label>
         <label class="field">並び順

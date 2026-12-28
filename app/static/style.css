@@ -251,7 +251,7 @@ input:focus:not(:focus-visible), select:focus:not(:focus-visible) {
 .list-filters {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 6px 8px;
 }
 
 .list-filters .wide {
@@ -260,6 +260,17 @@ input:focus:not(:focus-visible), select:focus:not(:focus-visible) {
 
 .diff.dim {
   opacity: 0.42;
+}
+
+.song-more {
+  margin-top: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.song-more .btn {
+  height: 28px;
+  font-size: 12px;
 }
 
 .meta {
@@ -1080,7 +1091,7 @@ input[type="range"] {
 @media (max-width: 860px) {
   .shell {
     grid-template-columns: 1fr;
-    grid-template-rows: 280px 80vh auto;
+    grid-template-rows: minmax(360px, 46vh) 80vh auto;
     height: auto;
   }
   .songs, .panel {

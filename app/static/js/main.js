@@ -6,6 +6,7 @@ import { createTimeline } from "./timing.js";
 import { applyOptions, isValidManual } from "./random.js";
 import { draw, formatBpm, laneHeight, pxPerTick, seekTracks } from "./render.js";
 import { clampHs, greenNumber, greenToMs, hsForGreen, normalizeCover } from "./speed.js";
+import { buildSearchIndex, filterAndRankSongs, matchesChartFilter, parseQuery } from "./search.js";
 
 /** @typedef {import("./types.js").Song} Song */
 /** @typedef {import("./types.js").ChartRef} ChartRef */
@@ -32,6 +33,8 @@ import { clampHs, greenNumber, greenToMs, hsForGreen, normalizeCover } from "./s
  * @property {"1P" | "2P"} spSide
  * @property {"SP" | "DP"} styleFilter
  * @property {number} levelFilter 0=すべて
+ * @property {import("./search.js").DifficultyFilter} difficultyFilter ""=すべて
+ * @property {import("./search.js").AvailabilityFilter} availabilityFilter "all"=すべて
  * @property {number} versionFilter -1=すべて
  * @property {"title" | "version"} sortOrder
  * @property {number} rate
@@ -40,6 +43,8 @@ import { clampHs, greenNumber, greenToMs, hsForGreen, normalizeCover } from "./s
 
 const STORAGE_KEY = "textage-viewer:settings";
 const RANDOM_KINDS = /** @type {const} */ (["OFF", "RANDOM", "R-RANDOM", "S-RANDOM", "H-RANDOM", "MIRROR", "MANUAL"]);
+const DIFFICULTIES = /** @type {const} */ (["BEGINNER", "NORMAL", "HYPER", "ANOTHER", "LEGGENDARIA"]);
+const AVAILABILITIES = /** @type {const} */ (["all", "ac", "cs", "gone"]);
 const LIST_LIMIT = 200;
 /** 速度の選択肢（index.html の #rate と同じ） */
 const RATES = [0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.45, 1.5];
@@ -65,6 +70,8 @@ const DEFAULTS = {
   spSide: "1P",
   styleFilter: "SP",
   levelFilter: 0,
+  difficultyFilter: "",
+  availabilityFilter: "all",
   versionFilter: -1,
   sortOrder: "title",
   rate: 1,
@@ -103,6 +110,8 @@ function loadSettings() {
       spSide: p.spSide === "2P" ? "2P" : "1P",
       styleFilter: p.styleFilter === "DP" ? "DP" : "SP",
       levelFilter: Number.isInteger(level) && level >= 0 && level <= 12 ? level : 0,
+      difficultyFilter: DIFFICULTIES.find((d) => d === p.difficultyFilter) ?? "",
+      availabilityFilter: AVAILABILITIES.find((a) => a === p.availabilityFilter) ?? "all",
       versionFilter: VERSIONS.some((v) => v.no === version) ? version : -1,
       sortOrder: p.sortOrder === "version" ? "version" : "title",
       rate: RATES.includes(Number(p.rate)) ? Number(p.rate) : DEFAULTS.rate,
@@ -138,6 +147,8 @@ const el = {
   search: $("search", HTMLInputElement),
   songStatus: $("song-status", HTMLElement),
   levelFilter: $("level-filter", HTMLSelectElement),
+  difficultyFilter: $("difficulty-filter", HTMLSelectElement),
+  availabilityFilter: $("availability-filter", HTMLSelectElement),
   versionFilter: $("version-filter", HTMLSelectElement),
   sortOrder: $("sort-order", HTMLSelectElement),
   songList: $("song-list", HTMLUListElement),
@@ -187,6 +198,9 @@ const ctx = (() => {
 
 /** @type {Song[]} */
 let songs = [];
+/** @type {import("./search.js").IndexedSong[]} */
+let songIndex = [];
+let visibleLimit = LIST_LIMIT;
 /** @type {string | null} */
 let openTag = null;
 /**
@@ -486,25 +500,33 @@ function jumpMeasure(delta) {
 
 // ---- 曲リスト ----
 
+function resetSongList() {
+  visibleLimit = LIST_LIMIT;
+  el.songList.scrollTop = 0;
+  renderSongList();
+}
+
 function renderSongList() {
-  const q = el.search.value.trim().toLowerCase();
   const style = settings.styleFilter;
   const level = settings.levelFilter;
-  const version = settings.versionFilter;
-  const matched = songs.filter(
-    (s) =>
-      s.charts.some((c) => c.style === style && (level === 0 || c.level === level)) &&
-      (version < 0 || s.versionNo === version) &&
-      (!q || `${s.title} ${s.artist} ${s.genre}`.toLowerCase().includes(q)),
-  );
-  if (settings.sortOrder === "version") {
-    // 同じバージョンの中は曲名順（songs は曲名順に並んでいる）
-    matched.sort((a, b) => versionOrder(a.versionNo) - versionOrder(b.versionNo));
-  }
+  const difficulty = settings.difficultyFilter;
+  const availability = settings.availabilityFilter;
+  const activeFilter = {
+    query: el.search.value,
+    style,
+    level,
+    difficulty,
+    availability,
+    version: settings.versionFilter,
+    sortOrder: settings.sortOrder,
+  };
+  const parsedQuery = parseQuery(activeFilter.query);
+  const matched = filterAndRankSongs(songIndex, activeFilter, versionOrder);
+  const shown = Math.min(matched.length, visibleLimit);
   el.songStatus.textContent =
-    matched.length > LIST_LIMIT ? `${matched.length}曲中 ${LIST_LIMIT}曲を表示` : `${matched.length}曲`;
+    matched.length > shown ? `${matched.length}曲中 ${shown}曲を表示` : `${matched.length}曲`;
   const frag = document.createDocumentFragment();
-  for (const song of matched.slice(0, LIST_LIMIT)) {
+  for (const song of matched.slice(0, shown)) {
     const li = document.createElement("li");
     li.className = "song";
     const open = song.tag === openTag;
@@ -550,7 +572,8 @@ function renderSongList() {
         b.className = "diff";
         const isActive = current?.song.tag === song.tag && current.ref.style === ref.style && current.ref.difficulty === ref.difficulty;
         b.classList.toggle("active", isActive);
-        b.classList.toggle("dim", level !== 0 && ref.level !== level);
+        const isDim = !matchesChartFilter(song, ref, activeFilter, parsedQuery.availabilities);
+        b.classList.toggle("dim", isDim);
         const dot = document.createElement("span");
         dot.className = `dot ${ref.difficulty}`;
         const shortName = shortChartName(ref.style, ref.difficulty);
@@ -571,6 +594,23 @@ function renderSongList() {
       li.append(diffs);
     }
     frag.append(li);
+  }
+  if (matched.length > shown) {
+    const moreLi = document.createElement("li");
+    moreLi.className = "song-more";
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.className = "btn wide";
+    moreBtn.textContent = `さらに表示（残り ${matched.length - shown}曲）`;
+    moreBtn.addEventListener("click", () => {
+      const prevShown = shown;
+      visibleLimit += LIST_LIMIT;
+      renderSongList();
+      const nextBtn = el.songList.querySelectorAll("li.song .song-name")[prevShown];
+      if (nextBtn instanceof HTMLElement) nextBtn.focus();
+    });
+    moreLi.append(moreBtn);
+    frag.append(moreLi);
   }
   el.songList.replaceChildren(frag);
 }
@@ -643,7 +683,7 @@ function updateChartInfo() {
 
 // ---- イベント ----
 
-el.search.addEventListener("input", renderSongList);
+el.search.addEventListener("input", resetSongList);
 
 for (const v of VERSIONS) {
   const option = document.createElement("option");
@@ -654,18 +694,28 @@ for (const v of VERSIONS) {
 el.levelFilter.addEventListener("change", () => {
   settings.levelFilter = Number(el.levelFilter.value) || 0;
   saveSettings();
-  renderSongList();
+  resetSongList();
+});
+el.difficultyFilter.addEventListener("change", () => {
+  settings.difficultyFilter = DIFFICULTIES.find((d) => d === el.difficultyFilter.value) ?? "";
+  saveSettings();
+  resetSongList();
+});
+el.availabilityFilter.addEventListener("change", () => {
+  settings.availabilityFilter = AVAILABILITIES.find((a) => a === el.availabilityFilter.value) ?? "all";
+  saveSettings();
+  resetSongList();
 });
 el.versionFilter.addEventListener("change", () => {
   const v = Number(el.versionFilter.value);
   settings.versionFilter = Number.isInteger(v) ? v : -1;
   saveSettings();
-  renderSongList();
+  resetSongList();
 });
 el.sortOrder.addEventListener("change", () => {
   settings.sortOrder = el.sortOrder.value === "version" ? "version" : "title";
   saveSettings();
-  renderSongList();
+  resetSongList();
 });
 
 document.querySelectorAll("[data-style]").forEach((b) => {
@@ -674,7 +724,7 @@ document.querySelectorAll("[data-style]").forEach((b) => {
     settings.styleFilter = style;
     saveSettings();
     document.querySelectorAll("[data-style]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-    renderSongList();
+    resetSongList();
   });
 });
 
@@ -913,6 +963,8 @@ document.addEventListener("keydown", (e) => {
 
 function initInputs() {
   el.levelFilter.value = String(settings.levelFilter);
+  el.difficultyFilter.value = settings.difficultyFilter;
+  el.availabilityFilter.value = settings.availabilityFilter;
   el.skin.value = settings.skin;
   applySkin();
   el.showBpm.checked = settings.showBpm;
@@ -953,6 +1005,7 @@ async function start() {
     el.songStatus.textContent = e instanceof Error ? e.message : String(e);
     return;
   }
+  songIndex = buildSearchIndex(songs);
   renderSongList();
   const [tag, style, difficulty] = decodeHash(location.hash.slice(1)).split("/");
   const song = songs.find((s) => s.tag === tag);
