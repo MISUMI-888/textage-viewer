@@ -201,6 +201,11 @@
           </select>
         </label>
         <label class="check" title="BPMが変わる位置に線を引き、譜面の右側に変化後のBPMを表示します"><input id="show-bpm" type="checkbox" checked> BPM変化を表示</label>
+        <div class="cover-row">
+          <label class="check" title="再生中に皿（BSS/MSSの始点・終点含む）が判定ラインを通過するときハンドクラップを鳴らします"><input id="scratch-clap" type="checkbox" checked> 皿ハンドクラップ</label>
+          <span id="clap-volume-label" class="clap-vol">80%</span>
+        </div>
+        <input id="clap-volume" type="range" min="0" max="100" step="1" value="80" aria-label="皿ハンドクラップの音量">
       </section>
 
       <section class="group">

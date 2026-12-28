@@ -7,6 +7,15 @@ import { applyOptions, isValidManual } from "./random.js";
 import { draw, formatBpm, laneHeight, pxPerTick, seekTracks } from "./render.js";
 import { clampHs, greenNumber, greenToMs, hsForGreen, normalizeCover } from "./speed.js";
 import { buildSearchIndex, filterAndRankSongs, matchesChartFilter, parseQuery } from "./search.js";
+import {
+  CLAP_LOOKAHEAD_SEC,
+  MAX_CLAP_DT_SEC,
+  clampClapVolume,
+  collectPassedTicks,
+  collectScratchTicks,
+  computeClapOffsets,
+  createClapPlayer,
+} from "./clap.js";
 
 /** @typedef {import("./types.js").Song} Song */
 /** @typedef {import("./types.js").ChartRef} ChartRef */
@@ -25,6 +34,8 @@ import { buildSearchIndex, filterAndRankSongs, matchesChartFilter, parseQuery } 
  * @property {GnRef} gnRef
  * @property {boolean} gnLock 緑数字・白数字・LIFT から HS を決めて固定する
  * @property {boolean} showBpm BPM 変化の線と数値を表示する
+ * @property {boolean} scratchClap 再生中に皿の通過に合わせてハンドクラップを鳴らす
+ * @property {number} clapVolume 皿ハンドクラップの音量（0〜100）
  * @property {LaneCover} cover
  * @property {[SideOption, SideOption]} sides
  * @property {boolean} flip
@@ -62,6 +73,8 @@ const DEFAULTS = {
   gnRef: "main",
   gnLock: false,
   showBpm: true,
+  scratchClap: true,
+  clapVolume: 80,
   cover: { suddenOn: false, sudden: 200, hiddenOn: false, hidden: 100, liftOn: false, lift: 150 },
   sides: [{ kind: "OFF", manual: "1234567" }, { kind: "OFF", manual: "1234567" }],
   flip: false,
@@ -104,6 +117,8 @@ function loadSettings() {
       gnRef: p.gnRef === "current" || p.gnRef === "max" || p.gnRef === "min" ? p.gnRef : "main",
       gnLock: p.gnLock === true,
       showBpm: p.showBpm !== false,
+      scratchClap: p.scratchClap !== false,
+      clapVolume: clampClapVolume(Number(p.clapVolume)),
       flip: p.flip === true,
       legacy: p.legacy === true,
       seed: Number.isInteger(seed) && seed >= 0 ? seed : DEFAULTS.seed,
@@ -178,6 +193,9 @@ const el = {
   lanePattern: $("lane-pattern", HTMLDivElement),
   skin: $("skin", HTMLSelectElement),
   showBpm: $("show-bpm", HTMLInputElement),
+  scratchClap: $("scratch-clap", HTMLInputElement),
+  clapVolume: $("clap-volume", HTMLInputElement),
+  clapVolumeLabel: $("clap-volume-label", HTMLElement),
   reroll: $("reroll", HTMLButtonElement),
   spSideWrap: $("sp-side-wrap", HTMLLabelElement),
   sp2p: $("sp-2p", HTMLInputElement),
@@ -215,6 +233,18 @@ let canvasW = 0;
 let canvasH = 0;
 /** 最後に選ばれた譜面の読み込み番号 */
 let chartRequest = 0;
+const clapPlayer = createClapPlayer("audio/scratch-clap.wav");
+/** @type {number[]} */
+let scratchTicks = [];
+let clapScheduledUntil = -1;
+let clapNeedIncludeStart = false;
+let playSession = 0;
+
+function resetClapSchedule() {
+  clapPlayer.stopScheduled();
+  clapScheduledUntil = -1;
+  clapNeedIncludeStart = false;
+}
 
 // ---- 描画 ----
 
@@ -231,11 +261,27 @@ function frame(now) {
   if (playing) {
     const dt = lastFrame ? (now - lastFrame) / 1000 : 0;
     lastFrame = now;
-    const t = current.timeline.timeAt(tick) + dt * settings.rate;
-    tick = current.timeline.tickAt(t);
+    const prevTime = current.timeline.timeAt(tick);
+    const nextTime = prevTime + dt * settings.rate;
+    tick = current.timeline.tickAt(nextTime);
     if (tick >= current.chart.endTick) {
       tick = current.chart.endTick;
       setPlaying(false);
+    }
+    if (playing && settings.scratchClap && dt <= MAX_CLAP_DT_SEC) {
+      const nowTime = current.timeline.timeAt(tick);
+      if (clapScheduledUntil < 0) {
+        clapScheduledUntil = tick;
+        clapNeedIncludeStart = true;
+      }
+      const horizonTick = Math.min(current.chart.endTick, current.timeline.tickAt(nowTime + CLAP_LOOKAHEAD_SEC * settings.rate));
+      const passed = collectPassedTicks(scratchTicks, clapScheduledUntil, horizonTick, clapNeedIncludeStart);
+      if (passed.length > 0) {
+        const offsets = computeClapOffsets(passed, nowTime, settings.rate, current.timeline.timeAt, CLAP_LOOKAHEAD_SEC);
+        for (const o of offsets) clapPlayer.playAt(o);
+      }
+      clapScheduledUntil = Math.max(clapScheduledUntil, horizonTick);
+      clapNeedIncludeStart = false;
     }
   }
   draw(ctx, canvasW, canvasH, {
@@ -407,6 +453,8 @@ function rebuildPlacement() {
     { sides: settings.sides, flip: settings.flip, legacy: settings.legacy, seed: settings.seed },
     current.timeline.timeAt,
   );
+  resetClapSchedule();
+  scratchTicks = collectScratchTicks(current.placement);
   renderPattern();
   requestDraw();
 }
@@ -469,20 +517,54 @@ function syncOptionInputs() {
 
 // ---- 再生・移動 ----
 
+function syncClapInputs() {
+  el.scratchClap.checked = settings.scratchClap;
+  el.clapVolume.value = String(settings.clapVolume);
+  el.clapVolume.disabled = !settings.scratchClap;
+  el.clapVolumeLabel.textContent = clapPlayer.hasError() && settings.scratchClap ? "読込失敗" : `${settings.clapVolume}%`;
+  el.clapVolumeLabel.classList.toggle("dim", !settings.scratchClap);
+  clapPlayer.setVolume(settings.clapVolume);
+}
+
 /** @param {boolean} on */
 function setPlaying(on) {
   if (!current) return;
-  if (on && tick >= current.chart.endTick) tick = 0;
-  playing = on;
-  lastFrame = 0;
-  el.play.textContent = on ? "停止" : "再生";
-  requestDraw();
+  if (!on) {
+    playSession++;
+    playing = false;
+    lastFrame = 0;
+    el.play.textContent = "再生";
+    resetClapSchedule();
+    requestDraw();
+    return;
+  }
+  if (tick >= current.chart.endTick) tick = 0;
+  const session = ++playSession;
+  const startPlayback = () => {
+    playing = true;
+    lastFrame = 0;
+    el.play.textContent = "停止";
+    clapScheduledUntil = tick;
+    clapNeedIncludeStart = true;
+    requestDraw();
+  };
+  if (settings.scratchClap && !clapPlayer.isReady()) {
+    void clapPlayer.unlock().then(() => {
+      syncClapInputs();
+      if (session !== playSession || !current) return;
+      startPlayback();
+    });
+    return;
+  }
+  if (settings.scratchClap) void clapPlayer.unlock();
+  startPlayback();
 }
 
 /** @param {number} t */
 function seekTo(t) {
   if (!current) return;
   tick = Math.min(current.chart.endTick, Math.max(0, t));
+  resetClapSchedule();
   requestDraw();
 }
 
@@ -745,6 +827,7 @@ el.jumpMeasure.addEventListener("keydown", (e) => {
 el.jumpMeasure.addEventListener("input", () => el.jumpMeasure.classList.remove("invalid"));
 el.rate.addEventListener("change", () => {
   settings.rate = Number(el.rate.value) || 1;
+  resetClapSchedule();
   saveSettings();
 });
 
@@ -823,6 +906,30 @@ el.showBpm.addEventListener("change", () => {
   saveSettings();
   requestDraw();
 });
+el.scratchClap.addEventListener("change", () => {
+  settings.scratchClap = el.scratchClap.checked;
+  if (!settings.scratchClap) resetClapSchedule();
+  syncClapInputs();
+  saveSettings();
+  if (settings.scratchClap) void clapPlayer.unlock().then(() => syncClapInputs());
+});
+el.clapVolume.addEventListener("input", () => {
+  settings.clapVolume = clampClapVolume(Number(el.clapVolume.value));
+  syncClapInputs();
+  saveSettings();
+  if (settings.scratchClap) void clapPlayer.unlock().then(() => syncClapInputs());
+});
+const unlockClapOnFirstGesture = () => {
+  if (settings.scratchClap) void clapPlayer.unlock().then(() => syncClapInputs());
+};
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && playing && settings.scratchClap) {
+    lastFrame = 0;
+    void clapPlayer.unlock().then(() => syncClapInputs());
+  }
+});
+window.addEventListener("pointerdown", unlockClapOnFirstGesture, { once: true });
+window.addEventListener("keydown", unlockClapOnFirstGesture, { once: true });
 el.reroll.addEventListener("click", () => {
   settings.seed = newSeed();
   saveSettings();
@@ -968,6 +1075,7 @@ function initInputs() {
   el.skin.value = settings.skin;
   applySkin();
   el.showBpm.checked = settings.showBpm;
+  syncClapInputs();
   el.versionFilter.value = String(settings.versionFilter);
   el.sortOrder.value = settings.sortOrder;
   el.hs.value = settings.hs.toFixed(2);

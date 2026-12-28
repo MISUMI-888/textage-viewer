@@ -944,6 +944,22 @@ input[type="range"] {
   accent-color: var(--rb-red);
 }
 
+.clap-vol {
+  font: 700 12px var(--mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--rb-text-sub);
+  min-width: 3.4em;
+  text-align: right;
+}
+
+.clap-vol.dim {
+  opacity: 0.45;
+}
+
+#clap-volume:disabled {
+  opacity: 0.45;
+}
+
 .option-side {
   display: flex;
   flex-direction: column;
@@ -1414,7 +1430,8 @@ html[data-skin="happy-sky"] .btn.primary:disabled {
 
 html[data-skin="happy-sky"] .field,
 html[data-skin="happy-sky"] .check,
-html[data-skin="happy-sky"] .pattern-title {
+html[data-skin="happy-sky"] .pattern-title,
+html[data-skin="happy-sky"] .clap-vol {
   color: #d4ecff;
 }
 

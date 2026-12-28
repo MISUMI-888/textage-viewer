@@ -18,6 +18,7 @@ namespace TextageViewer
             { ".ico", "image/x-icon" },
             { ".ttf", "font/ttf" },
             { ".woff2", "font/woff2" },
+            { ".wav", "audio/wav" },
         };
 
         private readonly string root;
