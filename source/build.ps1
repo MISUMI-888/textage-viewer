@@ -20,6 +20,7 @@ $refs = @(
 
 & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 `
   /win32manifest:src\app.manifest `
+  /win32icon:src\app.ico `
   "/out:$exe" @refs src\*.cs
 if ($LASTEXITCODE -ne 0) { throw "コンパイルに失敗しました（終了コード $LASTEXITCODE）" }
 
