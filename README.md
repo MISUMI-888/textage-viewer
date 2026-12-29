@@ -23,7 +23,7 @@ exe だけをコピーしても起動しません。
 
 ```text
 textage-viewer.exe  アプリ本体
-readme.txt          このファイル
+README.md           このファイル
 app\                exe が使う WebView2 の DLL とライセンス、画面のファイル（static\・フォント・音源含む）
 source\             C# のソース、ビルド用スクリプト、テスト
 ```
