@@ -28,6 +28,11 @@ namespace TextageViewer
         {
             return new Reply(status, reason, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(text));
         }
+
+        public static Reply Utf8Bytes(int status, string reason, byte[] body)
+        {
+            return new Reply(status, reason, "text/plain; charset=utf-8", body);
+        }
     }
 
     /// <summary>
@@ -62,7 +67,15 @@ namespace TextageViewer
         public TextageProxy(string cacheDir)
         {
             this.cacheDir = cacheDir;
-            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            const SecurityProtocolType tls13 = (SecurityProtocolType)12288;
+            try
+            {
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12 | tls13;
+            }
+            catch (NotSupportedException)
+            {
+                ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
+            }
         }
 
         public static bool IsAllowed(string path)
@@ -80,22 +93,22 @@ namespace TextageViewer
             {
                 return Reply.Text(403, "Forbidden", "許可されていないパスです: " + path);
             }
-            string text = refresh ? null : ReadCache(path, false);
-            if (text != null)
+            byte[] cached = refresh ? null : ReadCacheBytes(path, false);
+            if (cached != null)
             {
-                return Reply.Text(200, "OK", text);
+                return Reply.Utf8Bytes(200, "OK", cached);
             }
             try
             {
-                return Reply.Text(200, "OK", FetchUpstream(path));
+                return Reply.Utf8Bytes(200, "OK", FetchUpstream(path));
             }
             catch (UpstreamException ex)
             {
                 // 再取得を頼まれたとき以外は、期限切れのキャッシュがあればそれを返す
-                string stale = refresh ? null : ReadCache(path, true);
+                byte[] stale = refresh ? null : ReadCacheBytes(path, true);
                 if (stale != null)
                 {
-                    return Reply.Text(200, "OK", stale);
+                    return Reply.Utf8Bytes(200, "OK", stale);
                 }
                 return Reply.Text(502, "Bad Gateway", ex.Message);
             }
@@ -106,13 +119,22 @@ namespace TextageViewer
             return Path.Combine(cacheDir, path.Replace("/", "__"));
         }
 
-        private string ReadCache(string path, bool allowExpired)
+        private static bool IsReparsePoint(string path)
+        {
+            if (!File.Exists(path) && !Directory.Exists(path))
+            {
+                return false;
+            }
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+
+        private byte[] ReadCacheBytes(string path, bool allowExpired)
         {
             string file = CacheFile(path);
             // 書きかけのファイルを読まないよう、読み書きは同じロックの中で行う
             lock (cacheLock)
             {
-                if (!File.Exists(file))
+                if (IsReparsePoint(cacheDir) || IsReparsePoint(file) || !File.Exists(file))
                 {
                     return null;
                 }
@@ -128,7 +150,7 @@ namespace TextageViewer
                     {
                         return null;
                     }
-                    return File.ReadAllText(file, Encoding.UTF8);
+                    return File.ReadAllBytes(file);
                 }
                 catch (IOException)
                 {
@@ -138,9 +160,9 @@ namespace TextageViewer
             }
         }
 
-        private void WriteCache(string path, string text)
+        private void WriteCacheBytes(string path, byte[] utf8Bytes)
         {
-            if (text == null || Encoding.UTF8.GetByteCount(text) > MaxResponseBytes)
+            if (utf8Bytes == null || utf8Bytes.Length > MaxResponseBytes)
             {
                 throw new UpstreamException("textage の応答が大きすぎます");
             }
@@ -148,10 +170,14 @@ namespace TextageViewer
             {
                 Directory.CreateDirectory(cacheDir);
                 string target = CacheFile(path);
+                if (IsReparsePoint(cacheDir) || IsReparsePoint(target))
+                {
+                    throw new UpstreamException("キャッシュの保存先にリパースポイントは使用できません");
+                }
                 string temporary = target + ".tmp-" + Guid.NewGuid().ToString("N");
                 try
                 {
-                    File.WriteAllText(temporary, text, new UTF8Encoding(false));
+                    File.WriteAllBytes(temporary, utf8Bytes);
                     if (File.Exists(target))
                     {
                         File.Replace(temporary, target, null);
@@ -168,7 +194,7 @@ namespace TextageViewer
             }
         }
 
-        private string FetchUpstream(string path)
+        private byte[] FetchUpstream(string path)
         {
             byte[] raw;
             lock (fetchLock)
@@ -193,8 +219,9 @@ namespace TextageViewer
             {
                 throw new UpstreamException("textage にページがありません: " + path);
             }
-            WriteCache(path, text);
-            return text;
+            byte[] utf8Bytes = Encoding.UTF8.GetBytes(text);
+            WriteCacheBytes(path, utf8Bytes);
+            return utf8Bytes;
         }
 
         private const int MaxRedirects = 3;
@@ -231,12 +258,19 @@ namespace TextageViewer
                             {
                                 throw new UpstreamException("textage の転送先が不正です: " + location);
                             }
-                            if (next.Scheme != Uri.UriSchemeHttps || !string.Equals(next.Host, UpstreamHost, StringComparison.OrdinalIgnoreCase))
+                            if (next.Scheme != Uri.UriSchemeHttps
+                                || !string.Equals(next.Host, UpstreamHost, StringComparison.OrdinalIgnoreCase)
+                                || !next.IsDefaultPort
+                                || !next.AbsolutePath.StartsWith("/score/", StringComparison.Ordinal))
                             {
                                 throw new UpstreamException("textage 以外の場所へ転送されたので取得をやめました: " + next);
                             }
                             current = next;
                             continue;
+                        }
+                        if (code != 200)
+                        {
+                            throw new UpstreamException("textage が想定外のステータス " + code + " を返しました: " + current);
                         }
                         if (response.ContentLength > MaxResponseBytes)
                         {
@@ -261,10 +295,12 @@ namespace TextageViewer
                 }
                 catch (WebException ex)
                 {
-                    HttpWebResponse failed = ex.Response as HttpWebResponse;
-                    if (failed != null)
+                    using (HttpWebResponse failed = ex.Response as HttpWebResponse)
                     {
-                        throw new UpstreamException("textage が " + (int)failed.StatusCode + " を返しました: " + current, ex);
+                        if (failed != null)
+                        {
+                            throw new UpstreamException("textage が " + (int)failed.StatusCode + " を返しました: " + current, ex);
+                        }
                     }
                     throw new UpstreamException("textage に接続できません: " + ex.Message, ex);
                 }

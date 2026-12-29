@@ -11,7 +11,8 @@ namespace TextageViewer
     internal sealed class MainForm : Form
     {
         // 実在しないホスト名。リクエストはすべて WebResourceRequested で応答する
-        private const string Origin = "https://textage-viewer.local";
+        private const string OriginHost = "textage-viewer.local";
+        private const string Origin = "https://" + OriginHost;
 
         // 画面の CSP。通信はこのアプリ自身（/tx/ と画面のファイル）だけに限る。
         // 動的コード実行が必要なのは Worker のみで、メイン画面では禁止する。
@@ -80,19 +81,40 @@ namespace TextageViewer
             CoreWebView2 core = webView.CoreWebView2;
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.IsZoomControlEnabled = true;
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.AreDefaultScriptDialogsEnabled = false;
+            core.Settings.AreHostObjectsAllowed = false;
+            core.Settings.IsWebMessageEnabled = false;
+            core.Settings.IsGeneralAutofillEnabled = false;
+            core.Settings.IsPasswordAutosaveEnabled = false;
+            core.Settings.IsSwipeNavigationEnabled = false;
+            core.PermissionRequested += delegate(object s, CoreWebView2PermissionRequestedEventArgs args)
+            {
+                args.State = CoreWebView2PermissionState.Deny;
+            };
             core.DocumentTitleChanged += delegate { Text = string.IsNullOrEmpty(core.DocumentTitle) ? "textage-viewer" : core.DocumentTitle; };
             core.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs args) { args.Handled = true; };
             // アプリ自身の画面以外へは移動させない
             core.NavigationStarting += delegate(object s, CoreWebView2NavigationStartingEventArgs args)
             {
-                if (!args.Uri.StartsWith(Origin + "/", StringComparison.OrdinalIgnoreCase))
+                Uri navUri;
+                if (!Uri.TryCreate(args.Uri, UriKind.Absolute, out navUri) || !IsAppOrigin(navUri))
                 {
                     args.Cancel = true;
                 }
             };
-            core.AddWebResourceRequestedFilter(Origin + "/*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
             core.WebResourceRequested += OnWebResourceRequested;
             core.Navigate(Origin + "/index.html");
+        }
+
+        private static bool IsAppOrigin(Uri uri)
+        {
+            return uri != null
+                && string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(uri.Host, OriginHost, StringComparison.OrdinalIgnoreCase)
+                && uri.IsDefaultPort;
         }
 
         private async void OnWebResourceRequested(object sender, CoreWebView2WebResourceRequestedEventArgs e)
@@ -101,8 +123,31 @@ namespace TextageViewer
             Uri uri = null;
             try
             {
-                uri = new Uri(e.Request.Uri);
-                string normalizedPath = Uri.UnescapeDataString(uri.AbsolutePath);
+                if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out uri))
+                {
+                    e.Response = CreateResponse(Reply.Text(403, "Forbidden", "不正なリクエストです。"), "");
+                    return;
+                }
+                if (!IsAppOrigin(uri))
+                {
+                    // about: / data: 等の内部用途は維持しつつ、外部通信とローカルファイル参照を遮断する
+                    if (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(uri.Scheme, Uri.UriSchemeFile, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(uri.Scheme, "ws", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(uri.Scheme, "wss", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(uri.Scheme, "ftp", StringComparison.OrdinalIgnoreCase))
+                    {
+                        e.Response = CreateResponse(Reply.Text(403, "Forbidden", "外部リソースへのアクセスは禁止されています。"), "");
+                    }
+                    return;
+                }
+                string normalizedPath;
+                if (!StaticFiles.TryNormalizePath(uri.AbsolutePath, out normalizedPath))
+                {
+                    e.Response = CreateResponse(Reply.Text(400, "Bad Request", "パスが正しくありません。"), "");
+                    return;
+                }
                 Reply reply;
                 if (normalizedPath.StartsWith("/tx/", StringComparison.Ordinal))
                 {
@@ -113,14 +158,21 @@ namespace TextageViewer
                 }
                 else
                 {
-                    reply = staticFiles.Get(uri.AbsolutePath);
+                    reply = staticFiles.Get(normalizedPath);
+                }
+                if (IsDisposed || environment == null)
+                {
+                    return;
                 }
                 e.Response = CreateResponse(reply, normalizedPath);
             }
             catch (Exception)
             {
-                // OS のパスや内部情報を画面へ返さない
-                e.Response = CreateResponse(Reply.Text(500, "Internal Server Error", "アプリ内でエラーが起きました。"), "");
+                if (!IsDisposed && environment != null)
+                {
+                    // OS のパスや内部情報を画面へ返さない
+                    e.Response = CreateResponse(Reply.Text(500, "Internal Server Error", "アプリ内でエラーが起きました。"), "");
+                }
             }
             finally
             {

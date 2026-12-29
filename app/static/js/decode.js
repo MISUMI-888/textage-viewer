@@ -33,22 +33,24 @@ const GRID_CODES = {
  * 1小節ぶんの譜面文字列をデコードする
  * @param {string} data
  * @param {number} len 小節の長さ（4/4 で 384）
+ * @param {number} [maxNotes]
  * @returns {{ key: number, pos: number }[]}
  */
-export function decodeMeasure(data, len) {
+export function decodeMeasure(data, len, maxNotes = MAX_NOTES) {
   if (!data) return [];
   if (data.length > MAX_MEASURE_DATA_LENGTH || !Number.isFinite(len) || len <= 0 || len > 100_000) {
     throw new Error("譜面データの小節サイズが上限を超えています");
   }
-  return data.charAt(0) === "#" ? decodePacked(data, len) : decodeHex(data, len);
+  return data.charAt(0) === "#" ? decodePacked(data, len, maxNotes) : decodeHex(data, len, maxNotes);
 }
 
 /**
  * 16進2桁で「皿+7鍵」のビットを並べた形式
  * @param {string} data
  * @param {number} len
+ * @param {number} maxNotes
  */
-function decodeHex(data, len) {
+function decodeHex(data, len, maxNotes) {
   /** @type {{ key: number, pos: number }[]} */
   const out = [];
   const nbar = Math.max(4, Math.ceil(len / 3));
@@ -69,7 +71,10 @@ function decodeHex(data, len) {
     const pos = (nbar * div * 3) / total;
     for (let key = 0; key <= 7; key++) {
       if (bits >> key === 0) break;
-      if ((bits >> key) & 1) out.push({ key, pos });
+      if ((bits >> key) & 1) {
+        out.push({ key, pos });
+        if (out.length > maxNotes) throw new Error("譜面のノーツ数が上限を超えています");
+      }
     }
   }
   return out;
@@ -79,8 +84,9 @@ function decodeHex(data, len) {
  * "#" で始まる圧縮形式
  * @param {string} data
  * @param {number} len
+ * @param {number} maxNotes
  */
-function decodePacked(data, len) {
+function decodePacked(data, len, maxNotes) {
   /** @type {{ key: number, pos: number }[]} */
   const out = [];
   let sft = 1;
@@ -137,6 +143,7 @@ function decodePacked(data, len) {
         }
         const pos = b64(encoded.charAt(i)) * 64 + b64(encoded.charAt(i + 1));
         out.push({ key, pos });
+        if (out.length > maxNotes) throw new Error("譜面のノーツ数が上限を超えています");
       }
     } else {
       let slots = "";
@@ -153,6 +160,7 @@ function decodePacked(data, len) {
         const v = slots.charAt(i);
         if (v === "" || v === "0") continue;
         out.push({ key: scratchMode ? 0 : Number(v), pos: p });
+        if (out.length > maxNotes) throw new Error("譜面のノーツ数が上限を超えています");
       }
     }
     if (scratchMode === 2) break;
@@ -229,7 +237,7 @@ export function decodeChart(raw, style) {
       const data = at(source, n);
       if (typeof data !== "string") continue;
       const len = lengthOf(n);
-      for (const { key, pos } of decodeMeasure(data, len)) {
+      for (const { key, pos } of decodeMeasure(data, len, MAX_NOTES - notes.length)) {
         if (!Number.isFinite(pos) || pos < 0 || pos > len) {
           throw new Error("譜面のノーツ位置が不正です");
         }
@@ -245,7 +253,7 @@ export function decodeChart(raw, style) {
   const longs = [];
   longSources.forEach((source, sideIndex) => {
     if (source === undefined) return;
-    longs.push(...decodeLongs(source, /** @type {Side} */ (sideIndex), startOf, firstMeasure, lastMeasure));
+    longs.push(...decodeLongs(source, /** @type {Side} */ (sideIndex), startOf, firstMeasure, lastMeasure, MAX_NOTES - longs.length));
   });
 
   return {
@@ -265,8 +273,9 @@ export function decodeChart(raw, style) {
  * @param {number[]} startOf
  * @param {number} first
  * @param {number} last
+ * @param {number} [maxLongs]
  */
-function decodeLongs(source, side, startOf, first, last) {
+export function decodeLongs(source, side, startOf, first, last, maxLongs = MAX_NOTES) {
   /** @type {LongNote[]} */
   const out = [];
   /** @type {Map<number, LongNote>} */
@@ -295,7 +304,10 @@ function decodeLongs(source, side, startOf, first, last) {
         const mss = (piece.flags & 4) !== 0;
         let current = open.get(key);
         if (piece.flags & 1 || !current) {
-          if (current) out.push(current); // 終点が見つからなかったものは最後の位置で閉じる
+          if (current) {
+            out.push(current); // 終点が見つからなかったものは最後の位置で閉じる
+            if (out.length > maxLongs) throw new Error("ロングノーツ数が上限を超えています");
+          }
           current = { side, key, start: piece.start, end: piece.end, mss };
           open.set(key, current);
         }
@@ -303,12 +315,16 @@ function decodeLongs(source, side, startOf, first, last) {
         current.mss ||= mss;
         if (piece.flags & 2) {
           out.push(current);
+          if (out.length > maxLongs) throw new Error("ロングノーツ数が上限を超えています");
           open.delete(key);
         }
       }
     }
   }
-  out.push(...open.values());
+  for (const current of open.values()) {
+    out.push(current);
+    if (out.length > maxLongs) throw new Error("ロングノーツ数が上限を超えています");
+  }
   return out;
 }
 

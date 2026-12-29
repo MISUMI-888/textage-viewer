@@ -28,13 +28,52 @@ namespace TextageViewer
             this.root = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         }
 
+        internal static bool TryNormalizePath(string urlPath, out string normalized)
+        {
+            normalized = null;
+            if (urlPath == null)
+            {
+                return false;
+            }
+            string decoded;
+            try
+            {
+                decoded = Uri.UnescapeDataString(urlPath);
+            }
+            catch (UriFormatException)
+            {
+                return false;
+            }
+            if (decoded.IndexOf('\0') >= 0 || decoded.IndexOf('\\') >= 0)
+            {
+                return false;
+            }
+            string trimmed = decoded.TrimStart('/');
+            if (trimmed.Length == 0)
+            {
+                normalized = "/index.html";
+                return true;
+            }
+            string[] segments = trimmed.Split('/');
+            for (int i = 0; i < segments.Length; i++)
+            {
+                if (segments[i].Length == 0 || segments[i] == "." || segments[i] == "..")
+                {
+                    return false;
+                }
+            }
+            normalized = "/" + trimmed;
+            return true;
+        }
+
         public Reply Get(string urlPath)
         {
-            string relative = Uri.UnescapeDataString(urlPath).TrimStart('/');
-            if (relative.Length == 0)
+            string normalized;
+            if (!TryNormalizePath(urlPath, out normalized))
             {
-                relative = "index.html";
+                return Reply.Text(400, "Bad Request", "パスが正しくありません: " + urlPath);
             }
+            string relative = normalized.TrimStart('/');
             string full;
             try
             {

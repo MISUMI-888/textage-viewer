@@ -119,10 +119,18 @@ const CHART_TYPES = [
   { type: 10, style: "DP", difficulty: "LEGGENDARIA", char2: "X" },
 ];
 
+/** @type {DOMParser | null} */
+let htmlParser = null;
+const HTML_MARKUP_RE = /[<&]/;
+
 /** @param {unknown} html */
-function plainText(html) {
+export function plainText(html) {
   if (typeof html !== "string") return "";
-  const doc = new DOMParser().parseFromString(html.replace(/<br\s*\/?>/gi, " "), "text/html");
+  if (!HTML_MARKUP_RE.test(html)) {
+    return html.replace(/\s+/g, " ").trim();
+  }
+  htmlParser ??= new DOMParser();
+  const doc = htmlParser.parseFromString(html.replace(/<br\s*\/?>/gi, " "), "text/html");
   return (doc.body.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
@@ -198,10 +206,10 @@ function noteOf(row) {
  * @returns {Promise<Song[]>}
  */
 export async function loadSongs(refresh = false) {
-  // cstbl は cstbl.js / cstbl1.js / cstbl2.js に分かれていて、同じ配列に足していく
+  // cstbl は cstbl.js / cstbl1.js / cstbl2.js に分かれていて、同じ配列に足していく。
+  // 上流取得の 1 秒間隔制御は C# 側（TextageProxy.cs）で保証されるため、キャッシュ済み起動時は並列取得できる。
   const names = ["titletbl.js", "actbl.js", "cstbl.js", "cstbl1.js", "cstbl2.js", "datatbl.js"];
-  const scripts = [];
-  for (const name of names) scripts.push(await fetchText(name, refresh)); // 1件ずつ取得する
+  const scripts = await Promise.all(names.map((name) => fetchText(name, refresh)));
   const v = await runScripts(scripts, {}, ["titletbl", "actbl", "cstbl", "datatbl"]);
   const titles = asRecord(v.titletbl);
   const ac = asRecord(v.actbl);
@@ -213,15 +221,17 @@ export async function loadSongs(refresh = false) {
   const songs = [];
   for (const [tag, row] of Object.entries(titles)) {
     if (!Array.isArray(row)) continue;
-    const acRow = ac[tag];
-    const csRows = cs.map((t) => t[tag]).filter((r) => r !== undefined);
+    const acRow = Object.prototype.hasOwnProperty.call(ac, tag) ? ac[tag] : undefined;
+    const csRows = cs
+      .map((t) => (Object.prototype.hasOwnProperty.call(t, tag) ? t[tag] : undefined))
+      .filter((r) => r !== undefined);
     const ver = Number(row[0]);
     const inCurrentAc = Array.isArray(acRow) && (Number(acRow[0]) & 1) === 1;
     // バージョン 0 は textage で「Consumer only」（家庭用出身の曲）
     const consumerSong = !inCurrentAc && (ver === 0 || !Array.isArray(acRow));
     const charts = chartsOf(acRow, csRows, consumerSong);
     if (charts.length === 0) continue;
-    const dataRow = data[tag];
+    const dataRow = Object.prototype.hasOwnProperty.call(data, tag) ? data[tag] : undefined;
     /** @type {import("./types.js").Availability} */
     const availability = inCurrentAc ? "AC" : consumerSong ? "家庭用のみ" : "現行AC未収録";
     songs.push({
@@ -278,7 +288,8 @@ function chartPreset(ref) {
  * @param {string} html
  */
 function inlineScript(html) {
-  const doc = new DOMParser().parseFromString(html, "text/html");
+  htmlParser ??= new DOMParser();
+  const doc = htmlParser.parseFromString(html, "text/html");
   const blocks = [...doc.querySelectorAll("script")]
     .filter((s) => !s.hasAttribute("src"))
     .map((s) => s.textContent ?? "");

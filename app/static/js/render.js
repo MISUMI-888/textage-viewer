@@ -246,11 +246,66 @@ function lowerBound(arr, tick) {
   let lo = 0;
   let hi = arr.length;
   while (lo < hi) {
-    const mid = (lo + hi) >> 1;
+    const mid = (lo + hi) >>> 1;
     if (arr[mid].tick < tick) lo = mid + 1;
     else hi = mid;
   }
   return lo;
+}
+
+/**
+ * 終端が minTick 以上となる最初の小節の添字を二分探索する
+ * @param {readonly import("./types.js").Measure[]} measures
+ * @param {number} minTick
+ */
+export function firstVisibleMeasureIndex(measures, minTick) {
+  let lo = 0;
+  let hi = measures.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (measures[mid].start + measures[mid].length < minTick) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** @type {WeakMap<readonly import("./types.js").LongNote[], number>} */
+const maxLongSpanCache = new WeakMap();
+
+/**
+ * start 昇順のロングノーツ配列から [minTick, maxTick] に重なる要素だけを抽出する
+ * @param {readonly import("./types.js").LongNote[]} longs
+ * @param {number} minTick
+ * @param {number} maxTick
+ * @returns {import("./types.js").LongNote[]}
+ */
+export function collectVisibleLongs(longs, minTick, maxTick) {
+  if (longs.length === 0) return [];
+  let maxSpan = maxLongSpanCache.get(longs);
+  if (maxSpan === undefined) {
+    maxSpan = 0;
+    for (let i = 0; i < longs.length; i++) {
+      const span = longs[i].end - longs[i].start;
+      if (span > maxSpan) maxSpan = span;
+    }
+    maxLongSpanCache.set(longs, maxSpan);
+  }
+  const searchStart = minTick - maxSpan;
+  let lo = 0;
+  let hi = longs.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (longs[mid].start < searchStart) lo = mid + 1;
+    else hi = mid;
+  }
+  /** @type {import("./types.js").LongNote[]} */
+  const visible = [];
+  for (let i = lo; i < longs.length; i++) {
+    const l = longs[i];
+    if (l.start > maxTick) break;
+    if (l.end >= minTick) visible.push(l);
+  }
+  return visible;
 }
 
 /**
@@ -260,26 +315,209 @@ function lowerBound(arr, tick) {
 export const pxPerTick = (H, hs) => (H * hs) / (BEATS_PER_LANE_AT_HS1 * TICKS_PER_BEAT);
 
 /**
- * 判定ライン付近で点灯させるキーを集める
- * @param {Placement} placement
- * @param {number} tick
- * @returns {Set<string>}
+ * @param {Side} side
+ * @param {number} key
  */
-function collectActiveKeys(placement, tick) {
-  /** @type {Set<string>} */
-  const active = new Set();
+const slotOf = (side, key) => (side << 3) | key;
+
+/**
+ * 判定ライン付近で点灯させるキーの 16bit ビットマスクを返す
+ * @param {readonly Note[]} notes
+ * @param {readonly import("./types.js").LongNote[]} visibleLongs
+ * @param {number} tick
+ * @returns {number}
+ */
+function collectActiveMask(notes, visibleLongs, tick) {
+  let mask = 0;
   const hitWindow = 18;
-  const notes = placement.notes;
   for (let i = lowerBound(notes, tick - hitWindow); i < notes.length && notes[i].tick <= tick + hitWindow; i++) {
     const n = notes[i];
-    active.add(`${n.side}:${n.key}`);
+    mask |= 1 << slotOf(n.side, n.key);
   }
-  for (const l of placement.longs) {
+  for (let i = 0; i < visibleLongs.length; i++) {
+    const l = visibleLongs[i];
     if (l.start - hitWindow <= tick && tick <= l.end + hitWindow) {
-      active.add(`${l.side}:${l.key}`);
+      mask |= 1 << slotOf(l.side, l.key);
     }
   }
-  return active;
+  return mask;
+}
+
+/**
+ * @typedef {object} SideSpan
+ * @property {Side} side
+ * @property {number} x
+ * @property {number} w
+ */
+
+/**
+ * @typedef {object} StaticLayerCache
+ * @property {string} key
+ * @property {HTMLCanvasElement | null} canvas
+ * @property {number} scale
+ * @property {Lane[]} lanes
+ * @property {(Lane | undefined)[]} laneBySlot
+ * @property {number} lanesWidth
+ * @property {number} left
+ * @property {number} deckH
+ * @property {number} pillarW
+ * @property {number} H
+ * @property {SideSpan[]} sideSpans
+ * @property {string[]} keyTexts
+ */
+
+/** @type {StaticLayerCache | null} */
+let staticCache = null;
+
+/** Web フォント読込完了時などに静的レイヤーキャッシュを破棄する */
+export function invalidateStaticCache() {
+  staticCache = null;
+}
+
+/**
+ * @param {readonly string[]} laneLabels
+ * @param {Side} side
+ * @param {number} key
+ */
+function keyTextFor(laneLabels, side, key) {
+  const sideLabel = laneLabels[side] ?? "";
+  if (/^[1-7]{7}$/.test(sideLabel)) return sideLabel.charAt(key - 1);
+  if (sideLabel === "S-RANDOM") return "S";
+  if (sideLabel === "H-RANDOM") return "H";
+  return "";
+}
+
+/**
+ * 静的クローム（背景・レーン下地・区切り線・左右/中央ピラー本体・未点灯デッキ）を構築・再利用する
+ * @param {number} width
+ * @param {number} height
+ * @param {number} dpr
+ * @param {"SP" | "DP"} style
+ * @param {"1P" | "2P"} spSide
+ * @param {Skin} skinName
+ * @param {SkinPalette} pal
+ * @param {readonly string[]} laneLabels
+ * @returns {StaticLayerCache}
+ */
+function getStaticLayer(width, height, dpr, style, spSide, skinName, pal, laneLabels) {
+  const labelKey = laneLabels.join("|");
+  const key = `${width}x${height}@${dpr}|${style}|${spSide}|${skinName}|${labelKey}`;
+  if (staticCache && staticCache.key === key) {
+    return staticCache;
+  }
+
+  const scale = laneScale(width, style);
+  const { lanes, width: lanesWidth } = layoutLanes(style, spSide, scale);
+  const left = Math.round((width - lanesWidth) / 2);
+  const deckH = deckHeight(scale);
+  const pillarW = pillarWidth(scale);
+  const H = Math.max(120, height - deckH - DECK_BOTTOM_PAD);
+
+  /** @type {(Lane | undefined)[]} */
+  const laneBySlot = new Array(16);
+  /** @type {string[]} */
+  const keyTexts = new Array(lanes.length);
+  for (let i = 0; i < lanes.length; i++) {
+    const lane = lanes[i];
+    laneBySlot[slotOf(lane.side, lane.key)] = lane;
+    keyTexts[i] = lane.key === 0 ? "" : keyTextFor(laneLabels, lane.side, lane.key);
+  }
+
+  /** @type {SideSpan[]} */
+  const sideSpans = [];
+  for (let s = 0; s <= 1; s++) {
+    let first = null;
+    let last = null;
+    for (let i = 0; i < lanes.length; i++) {
+      if (lanes[i].side === s) {
+        if (!first) first = lanes[i];
+        last = lanes[i];
+      }
+    }
+    if (first && last) {
+      sideSpans.push({
+        side: /** @type {Side} */ (s),
+        x: left + first.x,
+        w: last.x + last.w - first.x,
+      });
+    }
+  }
+
+  /** @type {HTMLCanvasElement | null} */
+  let canvas = null;
+  if (typeof document !== "undefined") {
+    canvas = staticCache?.canvas ?? document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * dpr));
+    canvas.height = Math.max(1, Math.round(height * dpr));
+    const sctx = canvas.getContext("2d");
+    if (sctx) {
+      sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawStaticChrome(sctx, width, height, left, lanesWidth, H, deckH, pillarW, lanes, sideSpans, keyTexts, pal);
+    } else {
+      canvas = null;
+    }
+  }
+
+  staticCache = {
+    key,
+    canvas,
+    scale,
+    lanes,
+    laneBySlot,
+    lanesWidth,
+    left,
+    deckH,
+    pillarW,
+    H,
+    sideSpans,
+    keyTexts,
+  };
+  return staticCache;
+}
+
+/**
+ * 毎フレーム変化しない背景・レーン・ピラー本体・未点灯鍵盤デッキを描く
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} width
+ * @param {number} height
+ * @param {number} left
+ * @param {number} lanesWidth
+ * @param {number} H
+ * @param {number} deckH
+ * @param {number} pillarW
+ * @param {readonly Lane[]} lanes
+ * @param {readonly SideSpan[]} sideSpans
+ * @param {readonly string[]} keyTexts
+ * @param {SkinPalette} pal
+ */
+function drawStaticChrome(ctx, width, height, left, lanesWidth, H, deckH, pillarW, lanes, sideSpans, keyTexts, pal) {
+  ctx.fillStyle = pal.bg;
+  ctx.fillRect(0, 0, width, height);
+
+  for (let i = 0; i < lanes.length; i++) {
+    const lane = lanes[i];
+    ctx.fillStyle = lane.key === 0 ? pal.laneScratch : isBlack(lane.key) ? pal.laneBlack : pal.laneWhite;
+    ctx.fillRect(left + lane.x, 0, lane.w, H);
+    ctx.fillStyle = pal.divider;
+    ctx.fillRect(left + lane.x, 0, 1, H);
+  }
+  ctx.fillStyle = pal.divider;
+  for (let i = 0; i < sideSpans.length; i++) {
+    const span = sideSpans[i];
+    ctx.fillRect(span.x + span.w - 1, 0, 1, H);
+  }
+
+  const frameH = H + deckH;
+  drawSidePillarBase(ctx, left - pillarW, 0, pillarW, frameH, H, "left", pal);
+  drawSidePillarBase(ctx, left + lanesWidth, 0, pillarW, frameH, H, "right", pal);
+  if (sideSpans.length === 2) {
+    const gapX = sideSpans[0].x + sideSpans[0].w;
+    const gapW = sideSpans[1].x - gapX;
+    drawCenterPillar(ctx, gapX, 0, gapW, frameH, H, pal);
+  }
+
+  // デッキ土台と未点灯の鍵盤（点灯時のみ動的フレームで上書きする）
+  drawKeyDeckBase(ctx, left, H, deckH, lanes, sideSpans, keyTexts, pal);
 }
 
 /**
@@ -289,60 +527,72 @@ function collectActiveKeys(placement, tick) {
  * @param {ViewState} view
  */
 export function draw(ctx, width, height, view) {
+  if (width <= 0 || height <= 0) return;
   const { chart, placement, cover } = view;
-  const pal = SKINS[view.skin ?? "red-belt"] ?? SKINS["red-belt"];
-  ctx.fillStyle = pal.bg;
-  ctx.fillRect(0, 0, width, height);
+  const skinName = view.skin ?? "red-belt";
+  const pal = SKINS[skinName] ?? SKINS["red-belt"];
+  const dpr = ctx.getTransform().a || (typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
+  const layer = getStaticLayer(width, height, dpr, chart.style, view.spSide, skinName, pal, placement.laneLabels);
+  const { scale, lanes, laneBySlot, lanesWidth, left, deckH, pillarW, H, sideSpans, keyTexts } = layer;
 
-  const scale = laneScale(width, chart.style);
-  const { lanes, width: lanesWidth } = layoutLanes(chart.style, view.spSide, scale);
-  const left = Math.round((width - lanesWidth) / 2);
-  const deckH = deckHeight(scale);
-  const pillarW = pillarWidth(scale);
-  const H = Math.max(120, height - deckH - DECK_BOTTOM_PAD);
+  if (layer.canvas) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(layer.canvas, 0, 0);
+    ctx.restore();
+  } else {
+    drawStaticChrome(ctx, width, height, left, lanesWidth, H, deckH, pillarW, lanes, sideSpans, keyTexts, pal);
+  }
+
   const judgeY = H * (1 - effectiveLift(cover) / LANE_UNITS);
   const ppt = pxPerTick(H, view.hs);
   const y = (/** @type {number} */ tick) => judgeY - (tick - view.tick) * ppt;
   const minTick = view.tick - 8 / ppt;
   const maxTick = view.tick + judgeY / ppt + 8 / ppt;
-  const activeKeys = collectActiveKeys(placement, view.tick);
+  const hitWindow = 18;
+  const visibleLongs = collectVisibleLongs(
+    placement.longs,
+    Math.min(minTick, view.tick - hitWindow),
+    Math.max(maxTick, view.tick + hitWindow),
+  );
+  const activeMask = collectActiveMask(placement.notes, visibleLongs, view.tick);
 
-  /** @type {Map<string, Lane>} */
-  const laneMap = new Map(lanes.map((l) => [`${l.side}:${l.key}`, l]));
-  /** @param {Side} side @param {number} key */
-  const laneOf = (side, key) => laneMap.get(`${side}:${key}`);
-  const sideSpans = [0, 1]
-    .map((s) => lanes.filter((l) => l.side === s))
-    .filter((ls) => ls.length > 0)
-    .map((ls) => ({
-      side: ls[0].side,
-      x: left + ls[0].x,
-      w: ls[ls.length - 1].x + ls[ls.length - 1].w - ls[0].x,
-    }));
-
-  // レーン背景
-  for (const lane of lanes) {
-    ctx.fillStyle = lane.key === 0 ? pal.laneScratch : isBlack(lane.key) ? pal.laneBlack : pal.laneWhite;
-    ctx.fillRect(left + lane.x, 0, lane.w, H);
-    if (activeKeys.has(`${lane.side}:${lane.key}`)) {
-      const beamH = Math.min(judgeY, Math.round(130 * Math.min(scale, 1.3)));
-      const beam = ctx.createLinearGradient(0, judgeY - beamH, 0, judgeY);
+  // 点灯中のキービームのみ描く（グラデーションは種類ごとに1回だけ生成）
+  if (activeMask !== 0) {
+    const beamH = Math.min(judgeY, Math.round(130 * Math.min(scale, 1.3)));
+    const beamTop = judgeY - beamH;
+    /** @type {CanvasGradient | null} */
+    let scratchBeam = null;
+    /** @type {CanvasGradient | null} */
+    let keyBeam = null;
+    for (let i = 0; i < lanes.length; i++) {
+      const lane = lanes[i];
+      if ((activeMask & (1 << slotOf(lane.side, lane.key))) === 0) continue;
       if (lane.key === 0) {
-        beam.addColorStop(0, "rgba(248, 0, 0, 0)");
-        beam.addColorStop(1, "rgba(248, 0, 0, 0.36)");
+        if (!scratchBeam) {
+          scratchBeam = ctx.createLinearGradient(0, beamTop, 0, judgeY);
+          scratchBeam.addColorStop(0, "rgba(248, 0, 0, 0)");
+          scratchBeam.addColorStop(1, "rgba(248, 0, 0, 0.36)");
+        }
+        ctx.fillStyle = scratchBeam;
       } else {
-        beam.addColorStop(0, "rgba(40, 177, 255, 0)");
-        beam.addColorStop(1, "rgba(40, 177, 255, 0.32)");
+        if (!keyBeam) {
+          keyBeam = ctx.createLinearGradient(0, beamTop, 0, judgeY);
+          keyBeam.addColorStop(0, "rgba(40, 177, 255, 0)");
+          keyBeam.addColorStop(1, "rgba(40, 177, 255, 0.32)");
+        }
+        ctx.fillStyle = keyBeam;
       }
-      ctx.fillStyle = beam;
-      ctx.fillRect(left + lane.x, judgeY - beamH, lane.w, beamH);
+      const lx = left + lane.x;
+      ctx.fillRect(lx, beamTop, lane.w, beamH);
+      ctx.fillStyle = pal.divider;
+      ctx.fillRect(lx, beamTop, 1, beamH);
     }
     ctx.fillStyle = pal.divider;
-    ctx.fillRect(left + lane.x, 0, 1, H);
-  }
-  for (const span of sideSpans) {
-    ctx.fillStyle = pal.divider;
-    ctx.fillRect(span.x + span.w - 1, 0, 1, H);
+    for (let i = 0; i < sideSpans.length; i++) {
+      const span = sideSpans[i];
+      ctx.fillRect(span.x + span.w - 1, beamTop, 1, beamH);
+    }
   }
 
   ctx.save();
@@ -350,47 +600,52 @@ export function draw(ctx, width, height, view) {
   ctx.rect(0, 0, width, judgeY);
   ctx.clip();
 
-  // 拍線・小節線
+  // 拍線・小節線（可視先頭から二分探索で開始）
   // 小節番号と BPM 変化の数値（以前の 2.5 倍の大きさ）
   ctx.font = `700 ${Math.round(27.5 * Math.min(scale, 1.2))}px "HappySkyMono", ui-monospace, "SF Mono", Consolas, monospace`;
   ctx.textBaseline = "middle";
-  for (const m of chart.measures) {
+  const measures = chart.measures;
+  for (let i = firstVisibleMeasureIndex(measures, minTick); i < measures.length; i++) {
+    const m = measures[i];
     if (m.start > maxTick) break;
-    if (m.start + m.length < minTick) continue;
+    ctx.fillStyle = pal.beat;
     for (let t = m.start + TICKS_PER_BEAT; t < m.start + m.length; t += TICKS_PER_BEAT) {
       const by = Math.round(y(t));
-      for (const span of sideSpans) {
-        ctx.fillStyle = pal.beat;
-        ctx.fillRect(span.x, by, span.w, 1);
+      for (let s = 0; s < sideSpans.length; s++) {
+        ctx.fillRect(sideSpans[s].x, by, sideSpans[s].w, 1);
       }
     }
     const my = Math.round(y(m.start));
-    for (const span of sideSpans) {
-      ctx.fillStyle = pal.measure;
-      ctx.fillRect(span.x, my, span.w, 1);
+    ctx.fillStyle = pal.measure;
+    for (let s = 0; s < sideSpans.length; s++) {
+      ctx.fillRect(sideSpans[s].x, my, sideSpans[s].w, 1);
     }
     ctx.fillStyle = pal.label;
     ctx.textAlign = "right";
     ctx.fillText(String(m.label), left - pillarW - 8, my);
   }
 
-  // BPM 変化
-  ctx.textAlign = "left";
-  for (const c of view.showBpm ? chart.bpmChanges : []) {
-    if (c.tick < minTick || c.tick > maxTick) continue;
-    const by = Math.round(y(c.tick));
-    for (const span of sideSpans) {
-      ctx.fillStyle = pal.bpm;
-      ctx.fillRect(span.x, by - 1, span.w, 2);
-    }
+  // BPM 変化（可視先頭から二分探索で開始）
+  if (view.showBpm) {
+    ctx.textAlign = "left";
     ctx.fillStyle = pal.bpm;
-    ctx.fillText(formatBpm(c.bpm), left + lanesWidth + pillarW + 8, by);
+    const bpmChanges = chart.bpmChanges;
+    for (let i = lowerBound(bpmChanges, minTick); i < bpmChanges.length; i++) {
+      const c = bpmChanges[i];
+      if (c.tick > maxTick) break;
+      const by = Math.round(y(c.tick));
+      for (let s = 0; s < sideSpans.length; s++) {
+        ctx.fillRect(sideSpans[s].x, by - 1, sideSpans[s].w, 2);
+      }
+      ctx.fillText(formatBpm(c.bpm), left + lanesWidth + pillarW + 8, by);
+    }
   }
 
-  // CN / BSS の胴体
-  for (const l of placement.longs) {
+  // CN / BSS の胴体（可視範囲の配列のみ走査）
+  for (let i = 0; i < visibleLongs.length; i++) {
+    const l = visibleLongs[i];
     if (l.end < minTick || l.start > maxTick) continue;
-    const lane = laneOf(l.side, l.key);
+    const lane = laneBySlot[slotOf(l.side, l.key)];
     if (!lane) continue;
     const top = y(l.end);
     const bottom = y(l.start);
@@ -418,7 +673,7 @@ export function draw(ctx, width, height, view) {
   const noteH = Math.max(5, Math.round(8 * Math.min(scale, 1.3)));
   /** @param {Side} side @param {number} key @param {number} tick @param {boolean} tail @param {boolean} mss */
   const drawNote = (side, key, tick, tail, mss) => {
-    const lane = laneOf(side, key);
+    const lane = laneBySlot[slotOf(side, key)];
     if (!lane) return;
     const ny = y(tick);
     ctx.fillStyle = key === 0 ? pal.noteScratch : isBlack(key) ? pal.noteBlack : pal.noteWhite;
@@ -435,7 +690,8 @@ export function draw(ctx, width, height, view) {
     const n = notes[i];
     drawNote(n.side, n.key, n.tick, false, false);
   }
-  for (const l of placement.longs) {
+  for (let i = 0; i < visibleLongs.length; i++) {
+    const l = visibleLongs[i];
     if (l.start >= minTick && l.start <= maxTick) drawNote(l.side, l.key, l.start, false, l.mss);
     if (l.end >= minTick && l.end <= maxTick) drawNote(l.side, l.key, l.end, true, l.mss);
   }
@@ -445,37 +701,43 @@ export function draw(ctx, width, height, view) {
   const sudden = effectiveSudden(cover);
   const hidden = effectiveHidden(cover);
   const lift = effectiveLift(cover);
-  for (const span of sideSpans) {
-    if (sudden > 0) drawCover(ctx, span.x, 0, span.w, (H * sudden) / LANE_UNITS, `SUDDEN+ ${sudden}`, "bottom", pal);
-    if (hidden > 0) {
-      const hh = (H * hidden) / LANE_UNITS;
-      drawCover(ctx, span.x, judgeY - hh, span.w, hh, `HIDDEN+ ${hidden}`, "top", pal);
-    }
-    if (lift > 0) {
-      const liftY = Math.round(judgeY);
-      drawCover(ctx, span.x, liftY, span.w, Math.max(0, H - liftY), `LIFT ${lift}`, "top", pal);
+  if (sudden > 0 || hidden > 0 || lift > 0) {
+    for (let i = 0; i < sideSpans.length; i++) {
+      const span = sideSpans[i];
+      if (sudden > 0) drawCover(ctx, span.x, 0, span.w, (H * sudden) / LANE_UNITS, `SUDDEN+ ${sudden}`, "bottom", pal);
+      if (hidden > 0) {
+        const hh = (H * hidden) / LANE_UNITS;
+        drawCover(ctx, span.x, judgeY - hh, span.w, hh, `HIDDEN+ ${hidden}`, "top", pal);
+      }
+      if (lift > 0) {
+        const liftY = Math.round(judgeY);
+        drawCover(ctx, span.x, liftY, span.w, Math.max(0, H - liftY), `LIFT ${lift}`, "top", pal);
+      }
     }
   }
 
-  // レーン左右のメカニカルフレーム（＋DP中央ピラー）
+  // 曲進行度マーカー（シークバー兼用）
   const progress = chart.endTick > 0 ? Math.min(1, Math.max(0, view.tick / chart.endTick)) : 0;
-  const frameH = H + deckH;
   const showLeftMarker = chart.style === "DP" || view.spSide === "1P";
   const showRightMarker = chart.style === "DP" || view.spSide === "2P";
-  drawSidePillar(ctx, left - pillarW, 0, pillarW, frameH, H, "left", progress, showLeftMarker, pal);
-  drawSidePillar(ctx, left + lanesWidth, 0, pillarW, frameH, H, "right", progress, showRightMarker, pal);
-  if (sideSpans.length === 2) {
-    const gapX = sideSpans[0].x + sideSpans[0].w;
-    const gapW = sideSpans[1].x - gapX;
-    drawCenterPillar(ctx, gapX, 0, gapW, frameH, H, pal);
-  }
+  if (showLeftMarker) drawSidePillarMarker(ctx, left - pillarW, 0, pillarW, H, progress, pal);
+  if (showRightMarker) drawSidePillarMarker(ctx, left + lanesWidth, 0, pillarW, H, progress, pal);
 
-  // レーン下の 7鍵盤 & ターンテーブルデッキ
-  drawKeyDeck(ctx, left, H, deckH, lanes, sideSpans, activeKeys, placement.laneLabels, view.tick, pal);
+  // デッキの動的要素（ターンテーブル回転・点灯鍵盤のみ）
+  for (let i = 0; i < lanes.length; i++) {
+    const lane = lanes[i];
+    const isHit = (activeMask & (1 << slotOf(lane.side, lane.key))) !== 0;
+    if (lane.key === 0) {
+      drawTurntable(ctx, left + lane.x, H, lane.w, deckH - 5, isHit, view.tick, pal);
+    } else if (isHit) {
+      drawKeyButton(ctx, left + lane.x, H, lane.w, deckH - 5, isBlack(lane.key), true, keyTexts[i]);
+    }
+  }
 
   // 判定ライン（カバー・デッキ上端より手前にくっきり描く）
   const judgeTop = Math.round(judgeY) - 4;
-  for (const span of sideSpans) {
+  for (let i = 0; i < sideSpans.length; i++) {
+    const span = sideSpans[i];
     ctx.fillStyle = pal.judge;
     ctx.fillRect(span.x, judgeTop, span.w, 4);
     ctx.fillStyle = "rgba(255, 190, 190, 0.8)";
@@ -484,7 +746,7 @@ export function draw(ctx, width, height, view) {
 }
 
 /**
- * レーン左右の縦フレーム
+ * レーン左右の縦フレーム本体（静的キャッシュ対象）
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} x
  * @param {number} y
@@ -492,11 +754,9 @@ export function draw(ctx, width, height, view) {
  * @param {number} h
  * @param {number} laneH
  * @param {"left" | "right"} side
- * @param {number} progress 0..1
- * @param {boolean} showMarker
  * @param {SkinPalette} pal
  */
-function drawSidePillar(ctx, x, y, w, h, laneH, side, progress, showMarker, pal) {
+function drawSidePillarBase(ctx, x, y, w, h, laneH, side, pal) {
   const [g0, g1, g2, g3] = pal.pillarGrad;
   const grad = ctx.createLinearGradient(x, 0, x + w, 0);
   if (side === "left") {
@@ -553,20 +813,31 @@ function drawSidePillar(ctx, x, y, w, h, laneH, side, progress, showMarker, pal)
   };
   drawAccentPlate(y + 2);
   drawAccentPlate(y + h - plateH - 2);
+}
 
-  // 曲進行度マーカー（シークバー兼用: SP 1Pは左、SP 2Pは右、DPは左右）
-  if (showMarker) {
-    const trackTop = y + 20;
-    const trackH = Math.max(20, laneH - 44);
-    const markerH = Math.max(12, Math.round(w * 1.1));
-    const markerY = Math.round(trackTop + progress * Math.max(0, trackH - markerH));
-    ctx.fillStyle = "#000000";
-    ctx.fillRect(slitX - 1, markerY - 1, slitW + 2, markerH + 2);
-    ctx.fillStyle = pal.progress;
-    ctx.fillRect(slitX, markerY, slitW, markerH);
-    ctx.fillStyle = "#ffe2b0";
-    ctx.fillRect(slitX, markerY, slitW, 2);
-  }
+/**
+ * 曲進行度マーカー（シークバー兼用: SP 1Pは左、SP 2Pは右、DPは左右）
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} x
+ * @param {number} y
+ * @param {number} w
+ * @param {number} laneH
+ * @param {number} progress 0..1
+ * @param {SkinPalette} pal
+ */
+function drawSidePillarMarker(ctx, x, y, w, laneH, progress, pal) {
+  const slitW = Math.max(3, Math.round(w * 0.3));
+  const slitX = Math.round(x + (w - slitW) / 2);
+  const trackTop = y + 20;
+  const trackH = Math.max(20, laneH - 44);
+  const markerH = Math.max(12, Math.round(w * 1.1));
+  const markerY = Math.round(trackTop + progress * Math.max(0, trackH - markerH));
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(slitX - 1, markerY - 1, slitW + 2, markerH + 2);
+  ctx.fillStyle = pal.progress;
+  ctx.fillRect(slitX, markerY, slitW, markerH);
+  ctx.fillStyle = "#ffe2b0";
+  ctx.fillRect(slitX, markerY, slitW, 2);
 }
 
 /**
@@ -628,21 +899,20 @@ function drawCenterPillar(ctx, x, y, w, h, laneH, pal) {
 }
 
 /**
- * レーン下の 7鍵盤＆ターンテーブルデッキ
+ * レーン下の 7鍵盤デッキの静的土台と未点灯鍵盤（静的キャッシュ対象）
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} left
  * @param {number} deckY
  * @param {number} deckH
  * @param {readonly Lane[]} lanes
- * @param {readonly { side: Side, x: number, w: number }[]} sideSpans
- * @param {ReadonlySet<string>} activeKeys
- * @param {readonly string[]} laneLabels
- * @param {number} tick
+ * @param {readonly SideSpan[]} sideSpans
+ * @param {readonly string[]} keyTexts
  * @param {SkinPalette} pal
  */
-function drawKeyDeck(ctx, left, deckY, deckH, lanes, sideSpans, activeKeys, laneLabels, tick, pal) {
+function drawKeyDeckBase(ctx, left, deckY, deckH, lanes, sideSpans, keyTexts, pal) {
   const [d0, d1, d2, d3] = pal.deckGrad;
-  for (const span of sideSpans) {
+  for (let i = 0; i < sideSpans.length; i++) {
+    const span = sideSpans[i];
     const baseGrad = ctx.createLinearGradient(0, deckY, 0, deckY + deckH);
     baseGrad.addColorStop(0, d0);
     baseGrad.addColorStop(0.2, d1);
@@ -663,22 +933,10 @@ function drawKeyDeck(ctx, left, deckY, deckH, lanes, sideSpans, activeKeys, lane
     ctx.fillRect(span.x + 1, deckY + deckH - 4, span.w - 2, 3);
   }
 
-  // 各レーンに対応する鍵盤とターンテーブル
-  for (const lane of lanes) {
-    const lx = left + lane.x;
-    const isHit = activeKeys.has(`${lane.side}:${lane.key}`);
-    if (lane.key === 0) {
-      drawTurntable(ctx, lx, deckY, lane.w, deckH - 5, isHit, tick, pal);
-    } else {
-      const sideLabel = laneLabels[lane.side] ?? "";
-      const keyText = /^[1-7]{7}$/.test(sideLabel)
-        ? sideLabel.charAt(lane.key - 1)
-        : sideLabel === "S-RANDOM"
-          ? "S"
-          : sideLabel === "H-RANDOM"
-            ? "H"
-            : "";
-      drawKeyButton(ctx, lx, deckY, lane.w, deckH - 5, isBlack(lane.key), isHit, keyText);
+  for (let i = 0; i < lanes.length; i++) {
+    const lane = lanes[i];
+    if (lane.key !== 0) {
+      drawKeyButton(ctx, left + lane.x, deckY, lane.w, deckH - 5, isBlack(lane.key), false, keyTexts[i]);
     }
   }
 }

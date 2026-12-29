@@ -61,17 +61,27 @@
  * @property {"title" | "version"} sortOrder
  */
 
-/** @type {ReadonlyArray<readonly [RegExp, string]>} */
-const DECORATION_MAP = [
-  [/[яЯ]/g, "r"],
-  [/[ёЁеЕ]/g, "e"],
-  [/[иИ]/g, "n"],
-  [/ø/gi, "o"],
-  [/ß/g, "ss"],
-  [/æ/gi, "ae"],
-  [/œ/gi, "oe"],
-  [/×/g, "x"],
-];
+const NON_ASCII_RE = /[^\x00-\x7f]/;
+const DECORATION_RE = /[яЯёЁеЕиИøØßæÆœŒ×]/g;
+/** @type {Readonly<Record<string, string>>} */
+const DECORATION_CHAR_MAP = {
+  я: "r",
+  Я: "r",
+  ё: "e",
+  Ё: "e",
+  е: "e",
+  Е: "e",
+  и: "n",
+  И: "n",
+  ø: "o",
+  Ø: "o",
+  ß: "ss",
+  æ: "ae",
+  Æ: "ae",
+  œ: "oe",
+  Œ: "oe",
+  "×": "x",
+};
 
 /**
  * 文字列を表記ゆれ吸収用に正規化する（日本語の濁点・半濁点は保持）。
@@ -79,10 +89,11 @@ const DECORATION_MAP = [
  * @returns {string}
  */
 export function normalizeText(text) {
-  let out = text.normalize("NFKC");
-  for (const [pattern, replacement] of DECORATION_MAP) {
-    out = out.replace(pattern, replacement);
+  if (!NON_ASCII_RE.test(text)) {
+    return text.toLowerCase().replace(/\s+/g, " ").trim();
   }
+  let out = text.normalize("NFKC");
+  out = out.replace(DECORATION_RE, (ch) => DECORATION_CHAR_MAP[ch] ?? ch);
   // NFD 後に結合ラテン発音記号 (U+0300-U+036F) のみ除去し、U+3099/U+309A は残す
   out = out.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC");
   out = out.toLowerCase();
@@ -330,10 +341,10 @@ function rankItem(item, parsed) {
  * @param {readonly IndexedSong[]} index
  * @param {SearchFilter} filter
  * @param {(no: number) => number} versionOrderFn
+ * @param {ParsedQuery} [parsed]
  * @returns {Song[]}
  */
-export function filterAndRankSongs(index, filter, versionOrderFn) {
-  const parsed = parseQuery(filter.query);
+export function filterAndRankSongs(index, filter, versionOrderFn, parsed = parseQuery(filter.query)) {
   /** @type {Array<{ item: IndexedSong, rank: number }>} */
   const matched = [];
 

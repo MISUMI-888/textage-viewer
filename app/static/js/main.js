@@ -4,7 +4,7 @@
 import { VERSIONS, loadChart, loadSongs, versionOrder } from "./textage.js";
 import { createTimeline } from "./timing.js";
 import { applyOptions, isValidManual } from "./random.js";
-import { draw, formatBpm, laneHeight, pxPerTick, seekTracks } from "./render.js";
+import { draw, formatBpm, invalidateStaticCache, laneHeight, pxPerTick, seekTracks } from "./render.js";
 import { clampHs, greenNumber, greenToMs, hsForGreen, normalizeCover } from "./speed.js";
 import { buildSearchIndex, filterAndRankSongs, matchesChartFilter, parseQuery } from "./search.js";
 import {
@@ -142,7 +142,33 @@ function loadSettings() {
 
 /** @type {Settings} */
 let settings = loadSettings();
-const saveSettings = () => localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+const SAVE_DELAY_MS = 150;
+/** @type {ReturnType<typeof setTimeout> | null} */
+let saveTimer = null;
+
+function flushSettings() {
+  if (saveTimer !== null) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+  } catch (e) {
+    console.warn("設定を保存できませんでした:", e);
+  }
+}
+
+function saveSettings() {
+  if (saveTimer !== null) clearTimeout(saveTimer);
+  saveTimer = setTimeout(flushSettings, SAVE_DELAY_MS);
+}
+
+window.addEventListener("pagehide", () => {
+  if (saveTimer !== null) flushSettings();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && saveTimer !== null) flushSettings();
+});
 
 // ---- 要素 ----
 
@@ -218,11 +244,22 @@ const ctx = (() => {
 let songs = [];
 /** @type {import("./search.js").IndexedSong[]} */
 let songIndex = [];
+/** @type {Song[]} */
+let matchedSongs = [];
+/** @type {import("./search.js").SearchFilter | null} */
+let lastFilter = null;
+/** @type {import("./search.js").ParsedQuery | null} */
+let lastParsedQuery = null;
+/** @type {Map<string, HTMLLIElement>} */
+const songItemsByTag = new Map();
+/** @type {HTMLLIElement | null} */
+let moreRow = null;
+let renderedCount = 0;
 let visibleLimit = LIST_LIMIT;
 /** @type {string | null} */
 let openTag = null;
 /**
- * @type {{ song: Song, ref: ChartRef, chart: Chart, timeline: Timeline, placement: Placement } | null}
+ * @type {{ song: Song, ref: ChartRef, chart: Chart, timeline: Timeline, placement: Placement, endTimeText: string } | null}
  */
 let current = null;
 let tick = 0;
@@ -231,6 +268,13 @@ let lastFrame = 0;
 let drawQueued = false;
 let canvasW = 0;
 let canvasH = 0;
+/** @type {DOMRect | null} */
+let laneWrapRect = null;
+/** @type {import("./render.js").SeekTrack[]} */
+let cachedSeekTracks = [];
+let seekTracksKey = "";
+let isSeekHover = false;
+const lastReadout = { measure: "", time: "", bpm: "", gn: "" };
 /** 最後に選ばれた譜面の読み込み番号 */
 let chartRequest = 0;
 const clapPlayer = createClapPlayer("audio/scratch-clap.wav");
@@ -301,23 +345,30 @@ function frame(now) {
 
 function resizeCanvas() {
   const rect = el.laneWrap.getBoundingClientRect();
+  laneWrapRect = rect;
   const dpr = window.devicePixelRatio || 1;
   canvasW = rect.width;
   canvasH = rect.height;
+  seekTracksKey = "";
   el.canvas.width = Math.round(rect.width * dpr);
   el.canvas.height = Math.round(rect.height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   requestDraw();
 }
 new ResizeObserver(resizeCanvas).observe(el.laneWrap);
+window.addEventListener("scroll", () => { laneWrapRect = null; }, { passive: true });
 if (document.fonts) {
+  const onFontsLoaded = () => {
+    invalidateStaticCache();
+    requestDraw();
+  };
   void Promise.allSettled([
     document.fonts.load('700 16px "HappySkyMono"'),
     document.fonts.load('700 12px "HappySkyHUD"'),
     document.fonts.load('700 13px "HappySkyTitle"'),
-  ]).then(() => requestDraw());
-  void document.fonts.ready.then(() => requestDraw());
-  document.fonts.addEventListener("loadingdone", () => requestDraw());
+  ]).then(onFontsLoaded);
+  void document.fonts.ready.then(onFontsLoaded);
+  document.fonts.addEventListener("loadingdone", onFontsLoaded);
 }
 
 /** @param {string} text @param {boolean} [error] */
@@ -363,11 +414,27 @@ function updateReadout() {
   if (!current) return;
   const tl = current.timeline;
   const m = measureAt(tick);
-  el.roMeasure.textContent = m ? String(m.measure.label) : "-";
-  el.roTime.textContent = `${formatTime(tl.timeAt(tick))} / ${formatTime(tl.timeAt(current.chart.endTick))}`;
+  const measureText = m ? String(m.measure.label) : "-";
+  if (lastReadout.measure !== measureText) {
+    lastReadout.measure = measureText;
+    el.roMeasure.textContent = measureText;
+  }
+  const timeText = `${formatTime(tl.timeAt(tick))} / ${current.endTimeText}`;
+  if (lastReadout.time !== timeText) {
+    lastReadout.time = timeText;
+    el.roTime.textContent = timeText;
+  }
   const bpm = tl.bpmAt(tick);
-  el.roBpm.textContent = formatBpm(bpm);
-  el.roGn.textContent = String(Math.round(greenNumber(settings.hs, bpm, settings.cover)));
+  const bpmText = formatBpm(bpm);
+  if (lastReadout.bpm !== bpmText) {
+    lastReadout.bpm = bpmText;
+    el.roBpm.textContent = bpmText;
+  }
+  const gnText = String(Math.round(greenNumber(settings.hs, bpm, settings.cover)));
+  if (lastReadout.gn !== gnText) {
+    lastReadout.gn = gnText;
+    el.roGn.textContent = gnText;
+  }
 }
 
 function updateGnTable() {
@@ -428,10 +495,13 @@ function syncHsLock() {
 function setCover(patch) {
   settings.cover = normalizeCover({ ...settings.cover, ...patch });
   syncCoverInputs();
+  if (settings.gnLock && current) {
+    settings.hs = clampHs(hsForGreen(settings.gn, referenceBpm(settings.gnRef), settings.cover));
+    el.hs.value = settings.hs.toFixed(2);
+  }
   saveSettings();
   updateGnTable();
   requestDraw();
-  applyGnLock();
 }
 
 /** @type {readonly ["sudden", "hidden", "lift"]} */
@@ -588,113 +658,203 @@ function resetSongList() {
   renderSongList();
 }
 
+/** @param {Song} song */
+function createDiffsEl(song) {
+  const filter = lastFilter;
+  const parsed = lastParsedQuery;
+  const style = filter?.style ?? settings.styleFilter;
+  const availabilities = parsed?.availabilities ?? [];
+  const diffs = document.createElement("div");
+  diffs.className = "diffs";
+  for (const ref of song.charts) {
+    if (ref.style !== style) continue;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "diff";
+    b.dataset.style = ref.style;
+    b.dataset.difficulty = ref.difficulty;
+    const isActive =
+      current?.song.tag === song.tag &&
+      current.ref.style === ref.style &&
+      current.ref.difficulty === ref.difficulty;
+    b.classList.toggle("active", isActive);
+    const isDim = filter ? !matchesChartFilter(song, ref, filter, availabilities) : false;
+    b.classList.toggle("dim", isDim);
+    const dot = document.createElement("span");
+    dot.className = `dot ${ref.difficulty}`;
+    const shortName = shortChartName(ref.style, ref.difficulty);
+    b.append(dot, `${shortName} ${ref.level || "?"}`);
+    b.title = `${shortName} · ${chartAvailability(ref)}`;
+    if (!ref.acPlayable) {
+      b.classList.add("notac");
+      if (ref.csOnly) {
+        const tag = document.createElement("span");
+        tag.className = "cs-tag";
+        tag.textContent = "CS";
+        b.append(tag);
+      }
+    }
+    b.addEventListener("click", () => void selectChart(song, ref));
+    diffs.append(b);
+  }
+  return diffs;
+}
+
+/** @param {Song} song */
+function toggleOpenSong(song) {
+  const prevTag = openTag;
+  openTag = prevTag === song.tag ? null : song.tag;
+  if (prevTag) {
+    const prevLi = songItemsByTag.get(prevTag);
+    if (prevLi) {
+      prevLi.classList.remove("open");
+      prevLi.querySelector(".diffs")?.remove();
+    }
+  }
+  if (openTag) {
+    const nextLi = songItemsByTag.get(openTag);
+    if (nextLi) {
+      nextLi.classList.add("open");
+      nextLi.append(createDiffsEl(song));
+    }
+  }
+}
+
+function syncActiveDiffButton() {
+  for (const active of el.songList.querySelectorAll(".diff.active")) {
+    active.classList.remove("active");
+  }
+  if (!current) return;
+  const li = songItemsByTag.get(current.song.tag);
+  if (!li) return;
+  for (const btn of li.querySelectorAll(".diff")) {
+    if (
+      btn instanceof HTMLButtonElement &&
+      btn.dataset.style === current.ref.style &&
+      btn.dataset.difficulty === current.ref.difficulty
+    ) {
+      btn.classList.add("active");
+      break;
+    }
+  }
+}
+
+/** @param {Song} song */
+function createSongItem(song) {
+  const li = document.createElement("li");
+  li.className = "song";
+  const open = song.tag === openTag;
+  li.classList.toggle("open", open);
+
+  const name = document.createElement("button");
+  name.type = "button";
+  name.className = "song-name";
+  const title = document.createElement("span");
+  title.className = "song-title";
+  title.textContent = song.title;
+  if (song.note) {
+    // 同じ曲名の別譜面（家庭用版・旧バージョン版など）を見分けるための注記
+    const note = document.createElement("span");
+    note.className = "song-note";
+    note.textContent = ` (${song.note})`;
+    title.append(note);
+  }
+  const artist = document.createElement("span");
+  artist.className = "song-artist";
+  artist.textContent = [song.artist, song.version, song.bpmLabel ? `BPM ${song.bpmLabel}` : ""]
+    .filter(Boolean)
+    .join(" · ");
+  name.append(title, artist);
+  if (song.availability !== "AC") {
+    const badge = document.createElement("span");
+    badge.className = `avail ${song.availability === "家庭用のみ" ? "cs" : "gone"}`;
+    badge.textContent = song.availability;
+    name.append(badge);
+  }
+  name.addEventListener("click", () => toggleOpenSong(song));
+  li.append(name);
+
+  if (open) {
+    li.append(createDiffsEl(song));
+  }
+  return li;
+}
+
+function updateSongListStatusAndMore() {
+  const total = matchedSongs.length;
+  el.songStatus.textContent =
+    total > renderedCount ? `${total}曲中 ${renderedCount}曲を表示` : `${total}曲`;
+  if (total > renderedCount) {
+    const remaining = total - renderedCount;
+    if (!moreRow) {
+      moreRow = document.createElement("li");
+      moreRow.className = "song-more";
+      const moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "btn wide";
+      moreBtn.addEventListener("click", () => {
+        const prevShown = renderedCount;
+        visibleLimit += LIST_LIMIT;
+        const firstAdded = appendSongItems(prevShown, Math.min(matchedSongs.length, visibleLimit));
+        const nextBtn = firstAdded?.querySelector(".song-name");
+        if (nextBtn instanceof HTMLElement) nextBtn.focus();
+      });
+      moreRow.append(moreBtn);
+      el.songList.append(moreRow);
+    }
+    const btn = moreRow.firstElementChild;
+    if (btn instanceof HTMLButtonElement) {
+      btn.textContent = `さらに表示（残り ${remaining}曲）`;
+    }
+  } else if (moreRow) {
+    moreRow.remove();
+    moreRow = null;
+  }
+}
+
+/**
+ * 既存リストを破棄せずに指定範囲の曲だけを追記する
+ * @param {number} startIdx
+ * @param {number} endIdx
+ * @returns {HTMLLIElement | null}
+ */
+function appendSongItems(startIdx, endIdx) {
+  const frag = document.createDocumentFragment();
+  /** @type {HTMLLIElement | null} */
+  let firstAdded = null;
+  for (let i = startIdx; i < endIdx; i++) {
+    const song = matchedSongs[i];
+    const li = createSongItem(song);
+    if (!firstAdded) firstAdded = li;
+    songItemsByTag.set(song.tag, li);
+    frag.append(li);
+  }
+  if (moreRow) el.songList.insertBefore(frag, moreRow);
+  else el.songList.append(frag);
+  renderedCount = endIdx;
+  updateSongListStatusAndMore();
+  return firstAdded;
+}
+
 function renderSongList() {
-  const style = settings.styleFilter;
-  const level = settings.levelFilter;
-  const difficulty = settings.difficultyFilter;
-  const availability = settings.availabilityFilter;
   const activeFilter = {
     query: el.search.value,
-    style,
-    level,
-    difficulty,
-    availability,
+    style: settings.styleFilter,
+    level: settings.levelFilter,
+    difficulty: settings.difficultyFilter,
+    availability: settings.availabilityFilter,
     version: settings.versionFilter,
     sortOrder: settings.sortOrder,
   };
   const parsedQuery = parseQuery(activeFilter.query);
-  const matched = filterAndRankSongs(songIndex, activeFilter, versionOrder);
-  const shown = Math.min(matched.length, visibleLimit);
-  el.songStatus.textContent =
-    matched.length > shown ? `${matched.length}曲中 ${shown}曲を表示` : `${matched.length}曲`;
-  const frag = document.createDocumentFragment();
-  for (const song of matched.slice(0, shown)) {
-    const li = document.createElement("li");
-    li.className = "song";
-    const open = song.tag === openTag;
-    li.classList.toggle("open", open);
-
-    const name = document.createElement("button");
-    name.type = "button";
-    name.className = "song-name";
-    const title = document.createElement("span");
-    title.className = "song-title";
-    title.textContent = song.title;
-    if (song.note) {
-      // 同じ曲名の別譜面（家庭用版・旧バージョン版など）を見分けるための注記
-      const note = document.createElement("span");
-      note.className = "song-note";
-      note.textContent = ` (${song.note})`;
-      title.append(note);
-    }
-    const artist = document.createElement("span");
-    artist.className = "song-artist";
-    artist.textContent = [song.artist, song.version, song.bpmLabel ? `BPM ${song.bpmLabel}` : ""]
-      .filter(Boolean)
-      .join(" · ");
-    name.append(title, artist);
-    if (song.availability !== "AC") {
-      const badge = document.createElement("span");
-      badge.className = `avail ${song.availability === "家庭用のみ" ? "cs" : "gone"}`;
-      badge.textContent = song.availability;
-      name.append(badge);
-    }
-    name.addEventListener("click", () => {
-      openTag = open ? null : song.tag;
-      renderSongList();
-    });
-    li.append(name);
-
-    if (open) {
-      const diffs = document.createElement("div");
-      diffs.className = "diffs";
-      for (const ref of song.charts.filter((c) => c.style === style)) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "diff";
-        const isActive = current?.song.tag === song.tag && current.ref.style === ref.style && current.ref.difficulty === ref.difficulty;
-        b.classList.toggle("active", isActive);
-        const isDim = !matchesChartFilter(song, ref, activeFilter, parsedQuery.availabilities);
-        b.classList.toggle("dim", isDim);
-        const dot = document.createElement("span");
-        dot.className = `dot ${ref.difficulty}`;
-        const shortName = shortChartName(ref.style, ref.difficulty);
-        b.append(dot, `${shortName} ${ref.level || "?"}`);
-        b.title = `${shortName} · ${chartAvailability(ref)}`;
-        if (!ref.acPlayable) {
-          b.classList.add("notac");
-          if (ref.csOnly) {
-            const tag = document.createElement("span");
-            tag.className = "cs-tag";
-            tag.textContent = "CS";
-            b.append(tag);
-          }
-        }
-        b.addEventListener("click", () => void selectChart(song, ref));
-        diffs.append(b);
-      }
-      li.append(diffs);
-    }
-    frag.append(li);
-  }
-  if (matched.length > shown) {
-    const moreLi = document.createElement("li");
-    moreLi.className = "song-more";
-    const moreBtn = document.createElement("button");
-    moreBtn.type = "button";
-    moreBtn.className = "btn wide";
-    moreBtn.textContent = `さらに表示（残り ${matched.length - shown}曲）`;
-    moreBtn.addEventListener("click", () => {
-      const prevShown = shown;
-      visibleLimit += LIST_LIMIT;
-      renderSongList();
-      const nextBtn = el.songList.querySelectorAll("li.song .song-name")[prevShown];
-      if (nextBtn instanceof HTMLElement) nextBtn.focus();
-    });
-    moreLi.append(moreBtn);
-    frag.append(moreLi);
-  }
-  el.songList.replaceChildren(frag);
+  lastFilter = activeFilter;
+  lastParsedQuery = parsedQuery;
+  matchedSongs = filterAndRankSongs(songIndex, activeFilter, versionOrder, parsedQuery);
+  songItemsByTag.clear();
+  moreRow = null;
+  renderedCount = 0;
+  el.songList.replaceChildren();
+  appendSongItems(0, Math.min(matchedSongs.length, visibleLimit));
 }
 
 /**
@@ -711,8 +871,20 @@ async function selectChart(song, ref, refresh = false) {
     // 読み込み中に別の譜面が選ばれたら、古い結果は捨てる
     if (request !== chartRequest) return;
     const timeline = createTimeline(chart.bpmChanges, chart.endTick);
-    current = { song, ref, chart, timeline, placement: { notes: [], longs: [], laneLabels: [] } };
+    current = {
+      song,
+      ref,
+      chart,
+      timeline,
+      placement: { notes: [], longs: [], laneLabels: [] },
+      endTimeText: formatTime(timeline.timeAt(chart.endTick)),
+    };
     tick = 0;
+    lastReadout.measure = "";
+    lastReadout.time = "";
+    lastReadout.bpm = "";
+    lastReadout.gn = "";
+    seekTracksKey = "";
     el.message.hidden = true;
     history.replaceState(null, "", `#${song.tag}/${ref.style}/${ref.difficulty}`);
     el.chartTitle.textContent = song.note ? `${chart.title} (${song.note})` : chart.title;
@@ -732,7 +904,7 @@ async function selectChart(song, ref, refresh = false) {
     rebuildPlacement();
     updateChartInfo();
     updateGnTable();
-    renderSongList();
+    syncActiveDiffButton();
   } catch (e) {
     if (request !== chartRequest) return;
     showMessage(e instanceof Error ? e.message : String(e), true);
@@ -917,7 +1089,7 @@ el.clapVolume.addEventListener("input", () => {
   settings.clapVolume = clampClapVolume(Number(el.clapVolume.value));
   syncClapInputs();
   saveSettings();
-  if (settings.scratchClap) void clapPlayer.unlock().then(() => syncClapInputs());
+  if (settings.scratchClap && !clapPlayer.isReady()) void clapPlayer.unlock().then(() => syncClapInputs());
 });
 const unlockClapOnFirstGesture = () => {
   if (settings.scratchClap) void clapPlayer.unlock().then(() => syncClapInputs());
@@ -937,6 +1109,7 @@ el.reroll.addEventListener("click", () => {
 });
 el.sp2p.addEventListener("change", () => {
   settings.spSide = el.sp2p.checked ? "2P" : "1P";
+  seekTracksKey = "";
   saveSettings();
   requestDraw();
 });
@@ -971,6 +1144,16 @@ let drag = null;
 /** @type {import("./render.js").SeekTrack | null} */
 let seekingTrack = null;
 
+function getSeekTracks() {
+  if (!current) return [];
+  const key = `${canvasW}x${canvasH}|${current.chart.style}|${settings.spSide}`;
+  if (key !== seekTracksKey) {
+    seekTracksKey = key;
+    cachedSeekTracks = seekTracks(canvasW, canvasH, current.chart.style, settings.spSide);
+  }
+  return cachedSeekTracks;
+}
+
 /**
  * サイドフレームのシークバー領域にポインタがあるか判定する
  * @param {number} clientX
@@ -978,10 +1161,11 @@ let seekingTrack = null;
  */
 function hitSeekTrack(clientX, clientY) {
   if (!current) return null;
-  const rect = el.laneWrap.getBoundingClientRect();
+  const rect = laneWrapRect ?? el.laneWrap.getBoundingClientRect();
+  laneWrapRect = rect;
   const x = clientX - rect.left;
   const y = clientY - rect.top;
-  const tracks = seekTracks(canvasW, canvasH, current.chart.style, settings.spSide);
+  const tracks = getSeekTracks();
   return tracks.find((t) => x >= t.x && x <= t.x + t.w && y >= t.y && y <= t.y + t.h) ?? null;
 }
 
@@ -991,15 +1175,20 @@ function hitSeekTrack(clientX, clientY) {
  */
 function seekFromTrack(track, clientY) {
   if (!current) return;
-  const rect = el.laneWrap.getBoundingClientRect();
+  const rect = laneWrapRect ?? el.laneWrap.getBoundingClientRect();
+  laneWrapRect = rect;
   const y = clientY - rect.top;
   const usable = Math.max(1, track.trackH - track.markerH);
   const ratio = Math.min(1, Math.max(0, (y - track.trackTop - track.markerH / 2) / usable));
   seekTo(ratio * current.chart.endTick);
 }
 
+el.laneWrap.addEventListener("pointerenter", () => {
+  laneWrapRect = el.laneWrap.getBoundingClientRect();
+});
 el.laneWrap.addEventListener("pointerdown", (e) => {
   if (!current) return;
+  laneWrapRect = el.laneWrap.getBoundingClientRect();
   const track = hitSeekTrack(e.clientX, e.clientY);
   if (track) {
     seekingTrack = track;
@@ -1022,7 +1211,11 @@ el.laneWrap.addEventListener("pointermove", (e) => {
     seekTo(drag.tick + (e.clientY - drag.y) / pxPerTick(h, settings.hs));
     return;
   }
-  el.laneWrap.classList.toggle("seek-hover", Boolean(hitSeekTrack(e.clientX, e.clientY)));
+  const hovered = Boolean(hitSeekTrack(e.clientX, e.clientY));
+  if (hovered !== isSeekHover) {
+    isSeekHover = hovered;
+    el.laneWrap.classList.toggle("seek-hover", hovered);
+  }
 });
 const endDrag = () => {
   drag = null;
@@ -1032,7 +1225,10 @@ const endDrag = () => {
 el.laneWrap.addEventListener("pointerup", endDrag);
 el.laneWrap.addEventListener("pointercancel", endDrag);
 el.laneWrap.addEventListener("pointerleave", () => {
-  if (!seekingTrack) el.laneWrap.classList.remove("seek-hover");
+  if (!seekingTrack && isSeekHover) {
+    isSeekHover = false;
+    el.laneWrap.classList.remove("seek-hover");
+  }
 });
 
 document.addEventListener("keydown", (e) => {
@@ -1114,7 +1310,6 @@ async function start() {
     return;
   }
   songIndex = buildSearchIndex(songs);
-  renderSongList();
   const [tag, style, difficulty] = decodeHash(location.hash.slice(1)).split("/");
   const song = songs.find((s) => s.tag === tag);
   const ref = song?.charts.find((c) => c.style === style && c.difficulty === difficulty);
@@ -1122,7 +1317,10 @@ async function start() {
     openTag = song.tag;
     settings.styleFilter = ref.style;
     initInputs();
+    renderSongList();
     await selectChart(song, ref);
+  } else {
+    renderSongList();
   }
 }
 

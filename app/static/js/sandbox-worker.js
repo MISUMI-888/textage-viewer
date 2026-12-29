@@ -27,6 +27,29 @@ const MAX_VALUE_ITEMS = 2_000_000;
 const MAX_RESULT_BYTES = 8 * 1024 * 1024;
 const FORBIDDEN_TOKENS =
   /\b(?:constructor|__proto__|globalThis|self|postMessage|onmessage|importScripts|fetch|XMLHttpRequest|WebSocket|EventSource|indexedDB|BroadcastChannel|caches|navigator|Worker|SharedWorker|MessageChannel|Atomics|SharedArrayBuffer|eval|Function)\b/;
+const PICK_KEY_RE = /^[A-Za-z_$][\w$]{0,63}$/;
+
+// 未信頼スクリプト実行前に組み込み参照をローカル定数へ退避する
+const ObjectEntries = Object.entries;
+const ObjectCreate = Object.create;
+const ObjectDefineProperty = Object.defineProperty;
+const ObjectHasOwnProperty = Object.prototype.hasOwnProperty;
+const ArrayCtor = Array;
+const ArrayIsArray = Array.isArray;
+const ArrayForEach = Array.prototype.forEach;
+const ArrayEvery = Array.prototype.every;
+const ArrayJoin = Array.prototype.join;
+const MapCtor = Map;
+const MapGet = Map.prototype.get;
+const MapSet = Map.prototype.set;
+const ErrorCtor = Error;
+const StringCtor = String;
+const StringReplace = String.prototype.replace;
+const NumberIsSafeInteger = Number.isSafeInteger;
+const RegExpTest = RegExp.prototype.test;
+const FunctionCtor = Function;
+const SymbolUnscopables = Symbol.unscopables;
+const postMessage = self.postMessage.bind(self);
 
 // Worker 内で不要な通信・ストレージ・他コンテキスト干渉 API を起動時に無効化する
 for (const name of [
@@ -44,26 +67,28 @@ for (const name of [
   "MessageChannel",
 ]) {
   try {
-    Object.defineProperty(self, name, { value: undefined, writable: false, configurable: false });
+    ObjectDefineProperty(self, name, { value: undefined, writable: false, configurable: false });
   } catch {
     // 変更不可の組み込みは CSP で引き続き遮断される
   }
 }
 
 /**
- * 文字列リテラルとコメント中の単語を API 参照と誤判定しない
+ * 通常文字列リテラルとコメント中の単語だけを除外し、テンプレートリテラル内（${...}）は検査する
  * @param {string} code
  */
 function containsForbiddenCode(code) {
-  const executable = code.replace(
-    /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g,
+  if (!RegExpTest.call(FORBIDDEN_TOKENS, code)) return false;
+  const executable = StringReplace.call(
+    code,
+    /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g,
     " ",
   );
-  return FORBIDDEN_TOKENS.test(executable);
+  return RegExpTest.call(FORBIDDEN_TOKENS, executable);
 }
 
 /** スクリプトから参照してよい組み込み */
-const ALLOWED_GLOBALS = new Map(
+const ALLOWED_GLOBALS = new MapCtor(
   /** @type {[string, unknown][]} */ ([
     ["Math", Math],
     ["Array", Array],
@@ -98,10 +123,10 @@ function createScope(store) {
   return new Proxy(store, {
     has: (_target, key) => typeof key === "string",
     get: (target, key) => {
-      if (key === Symbol.unscopables) return undefined;
+      if (key === SymbolUnscopables) return undefined;
       if (typeof key !== "string") return undefined;
-      if (Object.prototype.hasOwnProperty.call(target, key)) return target[key];
-      return ALLOWED_GLOBALS.get(key);
+      if (ObjectHasOwnProperty.call(target, key)) return target[key];
+      return MapGet.call(ALLOWED_GLOBALS, key);
     },
     set: (target, key, value) => {
       if (typeof key === "string") target[key] = value;
@@ -111,75 +136,115 @@ function createScope(store) {
 }
 
 /**
- * 構造化複製できる値だけを残す（関数を落とし、疎配列の穴は保つ）
+ * 構造化複製できる値だけを残す（関数を落とし、疎配列の穴は保つ）。
+ * 走査と同時に項目数と推定サイズの上限を検証し、別途 JSON.stringify する負荷を避ける。
  * @param {unknown} value
- * @param {Map<object, unknown>} seen
+ * @param {Map<object, unknown>} [seen]
+ * @param {{ items: number, bytes: number }} [budget]
  * @returns {unknown}
  */
-function toPlain(value, seen = new Map(), budget = { items: 0 }) {
-  if (++budget.items > MAX_VALUE_ITEMS) throw new Error("textage の実行結果が大きすぎます");
+function toPlain(value, seen = new MapCtor(), budget = { items: 0, bytes: 0 }) {
+  if (++budget.items > MAX_VALUE_ITEMS) throw new ErrorCtor("textage の実行結果が大きすぎます");
   if (typeof value === "function") return undefined;
-  if (value === null || typeof value !== "object") return value;
-  const cached = seen.get(value);
-  if (cached !== undefined) return cached;
-  if (Array.isArray(value)) {
+  if (value === null || value === undefined) {
+    budget.bytes += 4;
+    if (budget.bytes > MAX_RESULT_BYTES) throw new ErrorCtor("textage の実行結果が大きすぎます");
+    return value;
+  }
+  if (typeof value === "string") {
+    budget.bytes += value.length + 2;
+    if (budget.bytes > MAX_RESULT_BYTES) throw new ErrorCtor("textage の実行結果が大きすぎます");
+    return value;
+  }
+  if (typeof value !== "object") {
+    budget.bytes += typeof value === "boolean" ? 5 : 16;
+    if (budget.bytes > MAX_RESULT_BYTES) throw new ErrorCtor("textage の実行結果が大きすぎます");
+    return value;
+  }
+  const cached = MapGet.call(seen, value);
+  if (cached !== undefined) {
+    budget.bytes += 8;
+    if (budget.bytes > MAX_RESULT_BYTES) throw new ErrorCtor("textage の実行結果が大きすぎます");
+    return cached;
+  }
+  if (ArrayIsArray(value)) {
+    if (value.length > MAX_VALUE_ITEMS) throw new ErrorCtor("textage の実行結果が大きすぎます");
     /** @type {unknown[]} */
-    const out = new Array(value.length);
-    seen.set(value, out);
-    value.forEach((v, i) => {
+    const out = new ArrayCtor(value.length);
+    budget.bytes += 2;
+    if (budget.bytes > MAX_RESULT_BYTES) throw new ErrorCtor("textage の実行結果が大きすぎます");
+    MapSet.call(seen, value, out);
+    ArrayForEach.call(value, (v, i) => {
+      budget.bytes += 1;
       out[i] = toPlain(v, seen, budget);
     });
     return out;
   }
   /** @type {Record<string, unknown>} */
-  const out = {};
-  seen.set(value, out);
-  for (const [k, v] of Object.entries(value)) {
+  const out = ObjectCreate(null);
+  budget.bytes += 2;
+  if (budget.bytes > MAX_RESULT_BYTES) throw new ErrorCtor("textage の実行結果が大きすぎます");
+  MapSet.call(seen, value, out);
+  for (const [k, v] of ObjectEntries(value)) {
+    if (k === "__proto__") continue;
+    budget.bytes += k.length + 4;
+    if (budget.bytes > MAX_RESULT_BYTES) throw new ErrorCtor("textage の実行結果が大きすぎます");
     const plain = toPlain(v, seen, budget);
-    if (plain !== undefined) out[k] = plain;
+    if (plain !== undefined) {
+      ObjectDefineProperty(out, k, { value: plain, writable: true, enumerable: true, configurable: true });
+    }
   }
   return out;
 }
 
 self.onmessage = (/** @type {MessageEvent<SandboxRequest>} */ event) => {
   const { id, scripts, preset, pick } = event.data;
-  if (!Number.isSafeInteger(id) || !Array.isArray(scripts) || scripts.length === 0 || scripts.length > MAX_SCRIPTS ||
-      !scripts.every((s) => typeof s === "string") || scripts.join("\n").length > MAX_SCRIPT_BYTES ||
-      !Array.isArray(pick) || pick.length > MAX_PICK || !pick.every((key) => /^[A-Za-z_$][\w$]{0,63}$/.test(key))) {
-    self.postMessage({ id, error: "Worker への入力が不正または大きすぎます" });
+  if (!NumberIsSafeInteger(id) || !ArrayIsArray(scripts) || scripts.length === 0 || scripts.length > MAX_SCRIPTS ||
+      !ArrayEvery.call(scripts, (s) => typeof s === "string") || ArrayJoin.call(scripts, "\n").length > MAX_SCRIPT_BYTES ||
+      !ArrayIsArray(pick) || pick.length > MAX_PICK || !ArrayEvery.call(pick, (key) => RegExpTest.call(PICK_KEY_RE, key))) {
+    postMessage({ id, error: "Worker への入力が不正または大きすぎます" });
     return;
   }
   /** @type {Record<string, unknown>} */
-  const store = { ...(preset && typeof preset === "object" ? preset : {}) };
+  const store = ObjectCreate(null);
+  if (preset && typeof preset === "object") {
+    for (const [k, v] of ObjectEntries(preset)) {
+      if (k === "__proto__") continue;
+      ObjectDefineProperty(store, k, { value: v, writable: true, enumerable: true, configurable: true });
+    }
+  }
   const scope = createScope(store);
   /** @type {string | undefined} */
   let warning;
   try {
     for (const code of scripts) {
       if (containsForbiddenCode(code)) {
-        throw new Error("譜面スクリプトが許可されていない API を参照しています");
+        throw new ErrorCtor("譜面スクリプトが許可されていない API を参照しています");
       }
       // with 文で未宣言の代入をすべて store に集める（Function 本体は非 strict）
-      const run = new Function("__scope", `with (__scope) {\n${code}\n}`);
+      const run = new FunctionCtor("__scope", `with (__scope) {\n${code}\n}`);
       try {
         run(scope);
       } catch (e) {
         // 表示処理の途中で落ちても、それまでに代入されたデータは使える
-        warning = e instanceof Error ? e.message : String(e);
+        warning = e instanceof ErrorCtor ? e.message : StringCtor(e);
       }
     }
     /** @type {Record<string, unknown>} */
-    const values = {};
-    for (const key of pick) values[key] = toPlain(store[key]);
+    const values = ObjectCreate(null);
+    const seen = new MapCtor();
+    const budget = { items: 0, bytes: warning ? warning.length + 32 : 32 };
+    for (const key of pick) {
+      budget.bytes += key.length + 4;
+      const plain = toPlain(store[key], seen, budget);
+      ObjectDefineProperty(values, key, { value: plain, writable: true, enumerable: true, configurable: true });
+    }
     /** @type {SandboxResponse} */
     const res = { id, values, warning };
-    if (JSON.stringify(res).length > MAX_RESULT_BYTES) {
-      throw new Error("textage の実行結果が大きすぎます");
-    }
-    self.postMessage(res);
+    postMessage(res);
   } catch (e) {
     /** @type {SandboxResponse} */
-    const res = { id, error: e instanceof Error ? e.message : String(e) };
-    self.postMessage(res);
+    const res = { id, error: e instanceof ErrorCtor ? e.message : StringCtor(e) };
+    postMessage(res);
   }
 };

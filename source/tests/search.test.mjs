@@ -192,3 +192,18 @@ test("記号のみクエリでも安全に順位付け・絞り込みできる",
   ]);
   assert.deepEqual(filterAndRankSongs(index, { ...baseFilter, query: "☆" }, verOrder).map((s) => s.tag), ["star"]);
 });
+
+test("装飾文字1パス置換・ASCII高速パス・事前解析クエリ引数の整合", () => {
+  assert.equal(normalizeText("  ASCII   Title\t123 "), "ascii title 123");
+  assert.equal(normalizeText("ØßÆŒ×ИЁЯ"), "ossaeoexner");
+  const index = buildSearchIndex([
+    makeSong({ tag: "a", title: "STARS", artist: "TËЯRA" }),
+    makeSong({ tag: "b", title: "MOON", artist: "DJ" }),
+  ]);
+  const filter = { ...baseFilter, query: "stars terra" };
+  const parsed = parseQuery(filter.query);
+  assert.deepEqual(
+    filterAndRankSongs(index, filter, verOrder, parsed).map((s) => s.tag),
+    filterAndRankSongs(index, filter, verOrder).map((s) => s.tag),
+  );
+});
